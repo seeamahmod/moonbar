@@ -2,6 +2,8 @@
 
 A themed taskbar for Windows 11. One small exe, no installer, no extra downloads.
 
+**© 2026 [Seeam Ahmod](https://github.com/seeamahmod)** · [MIT License](LICENSE)
+
 ![A dark desktop with Moonbar's floating bar, the weather panel and the welcome card](docs/desktop.jpg)
 
 ## What it does
@@ -11,11 +13,12 @@ A themed taskbar for Windows 11. One small exe, no installer, no extra downloads
 - Icons grow under the pointer like the Dock, and show unread counts for apps that report one.
 - Shows other apps' tray icons. It starts from the visible or hidden choice made in Windows Settings; drag an icon onto the bar to show it, or onto the arrow to hide it.
 - App icons can be dragged into any order. In the macOS themes, drag the line in the Dock up or down to resize it.
-- Search button beside Start, for apps and the web.
+- Start with pinned, recommended and all apps, laid out like the one in Windows 11. Right-click an app for the options Windows gives it, such as its tasks, run as administrator, open file location and uninstall.
+- Search button beside Start, for apps, files and the web.
+- The macOS menu bar is clear until an app is maximised, then turns to frosted glass. Everything on it is written in one colour, white or black, whichever reads better over the wallpaper.
 - Liquid Glass panels in the glass and macOS themes: edges bend what is behind them, and the tint deepens over bright pages so text stays readable. The glass follows what moves behind it while a panel is open; screen recordings leave the panel out during that time (Settings, Look, Live glass).
 - Side panel with calendar, weather, music, system load, to-do list and timer.
 - Every item on the bar can be switched off or moved (Settings, Bar). Any installed app can be added (Settings, Apps).
-
 - The bar and Dock appear on every monitor and hide on a monitor while something there is full screen.
 
 ## Pictures
@@ -30,7 +33,7 @@ A themed taskbar for Windows 11. One small exe, no installer, no extra downloads
 
 | Start and search | Clock panel in Glass Light |
 | --- | --- |
-| ![Start panel with pinned apps and search](docs/glass-start.jpg) | ![Panel with music, timer, to-do list and calendar](docs/glass-light-hub.jpg) |
+| ![Start with search, pinned apps and all apps](docs/glass-start.jpg) | ![Panel with music, timer, to-do list and calendar](docs/glass-light-hub.jpg) |
 
 All 14 themes, left to right: Glass Dark, Glass Light, Golden Gate, Golden Gate Night, Golden Gate Sunset, Obsidian, Paper, Aurora, Sakura, Synthwave, Ember, Phosphor, Fluent, Ninety-Eight.
 
@@ -65,6 +68,7 @@ Right-click the bar and choose **Quit and bring Windows back**. To keep it from 
 
 - Inside File Explorer, only light or dark mode, the accent colour and the title bar follow the theme.
 - Apps running as administrator may ignore clicks on their tray icon; Moonbar shows the real taskbar for a few seconds instead.
+- NVIDIA's tray icon opens the NVIDIA App, or its Control Panel with a right-click, instead of its own menu.
 - Weather sends the city name and coordinates to Open-Meteo. Nothing else leaves the PC.
 
 ## Credits
@@ -73,4 +77,4 @@ Icons by [Nucleo](https://nucleoapp.com). Weather by [Open-Meteo](https://open-m
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 Seeam Ahmod. You may reuse this code, but keep the copyright notice and credit the author.
+Copyright © 2026 [Seeam Ahmod](https://github.com/seeamahmod). Released under the [MIT License](LICENSE). You may reuse this code, but keep the copyright notice and credit the author.

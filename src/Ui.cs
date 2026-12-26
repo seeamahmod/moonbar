@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -166,7 +167,7 @@ namespace Moonbar
     /// Five bars that follow the loudness of whatever is playing.
     public class Wave : FrameworkElement
     {
-        Theme T; readonly double[] v = new double[5]; double t; DispatcherTimer tm;
+        public Theme T; readonly double[] v = new double[5]; double t; DispatcherTimer tm;
         public Wave(Theme th) { T = th; Width = 22; Height = 14; VerticalAlignment = VerticalAlignment.Center; tm = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(66) }; tm.Tick += delegate { Step(); }; IsVisibleChanged += delegate { Run(); }; Unloaded += delegate { tm.Stop(); }; }
         public void Run() { if (NowPlaying.Playing && IsVisible) tm.Start(); }
         void Step()

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -40,12 +41,28 @@ namespace Moonbar
             if (sc != 1) host.LayoutTransform = new ScaleTransform(sc, sc);
             var root = new Grid(); root.Children.Add(host); Content = root; Left = x / k; Top = m.Rc.Top / k; Width = w / k; Height = h / k; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal); Resources.MergedDictionaries.Add(U.ScrollStyle());
             SourceInitialized += delegate { hwnd = new WindowInteropHelper(this).Handle; N.SetWindowLong(hwnd, -20, N.GetWindowLong(hwnd, -20) | 0x80); int y0 = top ? m.Rc.Top + reserve : m.Rc.Top + other; if (at != null) { int g = (int)(8 * k * sc); if (below) { h = m.Rc.Bottom - (at.Value.Y - g); y0 = at.Value.Y - g; } else { y0 = m.Rc.Top; h = at.Value.Y + g - m.Rc.Top; } } if (App.Preview) y0 += App.Away; N.SetWindowPos(hwnd, N.TOPMOST, x, y0, w, h, N.NOACTIVATE); };
-            Closed += delegate { over = true; }; Glow.Follow(this, glows); if (side) slide.X = width; else slide.Y = top ? -14 : 14; host.RenderTransform = slide; host.Opacity = side ? 1 : 0;
-            Deactivated += delegate { Dispatcher.BeginInvoke(new Action(Shut)); }; PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Shut(); e.Handled = true; } };
+            Closed += delegate { over = true; App.Tidy(15); }; Glow.Follow(this, glows); if (side) slide.X = width; else slide.Y = top ? -14 : 14; host.RenderTransform = slide; host.Opacity = side ? 1 : 0;
+            Deactivated += delegate { Dispatcher.BeginInvoke(new Action(delegate { if ((DateTime.UtcNow - asked).TotalSeconds < 2) Wait(); else Shut(); })); }; PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Shut(); e.Handled = true; } };
             if (App.Preview) { ShowActivated = false; base.Show(); slide.X = slide.Y = 0; host.Opacity = 1; return; }
             if (T.Liquid && Store.S.LiveGlass) { SourceInitialized += delegate { Live.Hide(this, hwnd); if (!side && U.Motion && Live.Ready) foreach (var p in Panes) p.Feel.Appear(); }; ContentRendered += delegate { Live.Run(this, hwnd, m.Rc); }; }
             base.Show(); if (!N.SetForegroundWindow(hwnd)) { N.Keys(0xE8); N.SetForegroundWindow(hwnd); } Activate();
             U.Anim(host, OpacityProperty, 1, 150); U.Anim(slide, side ? TranslateTransform.XProperty : TranslateTransform.YProperty, 0, side ? 340 : 240, side ? new QuinticEase { EasingMode = EasingMode.EaseOut } : null);
+        }
+        uint guest; DateTime asked; DispatcherTimer wait;
+        /// An app is about to show the menu of its tray icon. That menu has to come to the front, which must not close this panel.
+        public void Host(uint pid) { guest = pid; asked = DateTime.UtcNow; }
+        /// While that menu has the front, the panel stays until a click lands outside both, or another window or program comes forward.
+        void Wait()
+        {
+            if (wait != null || closing) return; N.GetAsyncKeyState(1); N.GetAsyncKeyState(2); wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) }; Action done = delegate { wait.Stop(); wait = null; }; Closed += delegate { if (wait != null) done(); };
+            wait.Tick += delegate
+            {
+                if (closing) { done(); return; } if (IsActive) { done(); return; } var f = N.GetForegroundWindow(); uint who = 0; if (f != IntPtr.Zero) N.GetWindowThreadProcessId(f, out who);
+                bool other = f != IntPtr.Zero && f != hwnd && (who != guest || (N.IsWindowVisible(f) && (N.GetWindowLong(f, -16) & 0xC00000) == 0xC00000)); // someone else, or a real window of the same app
+                bool press = ((N.GetAsyncKeyState(1) | N.GetAsyncKeyState(2)) & 0x8001) != 0, away = false; if (press) { POINT p; N.GetCursorPos(out p); uint at; N.GetWindowThreadProcessId(N.WindowFromPoint(p), out at); away = at != guest && at != (uint)Process.GetCurrentProcess().Id; } // our own bars answer their clicks themselves
+                if (other && (DateTime.UtcNow - asked).TotalMilliseconds < 400) return; if (other || away) { done(); Shut(); }
+            };
+            wait.Start();
         }
         /// One free-standing piece of glass with something on it.
         public Grid Piece(UIElement on, double radius, double shadow = 6, bool lit = false) { var g = new Grid(); var p = new GlassPanel(T, Back) { Radius = radius, Shadow = shadow, Panel = true, Lit = lit, Slide = slide }; Panes.Add(p); g.Children.Add(p); if (T.Liquid) { var l = new Glow(T, radius); glows.Add(l); g.Children.Add(l); } g.Children.Add(on); if (on is Tap) Flex(g); return g; }
@@ -63,25 +80,26 @@ namespace Moonbar
     static partial class Panels
     {
         // ---- menus -------------------------------------------------------
-        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More; }
+        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More, Stay; }
         static MI Line() { return new MI(); }
         static MI It(string icon, string text, Action a) { return new MI { Icon = icon, Text = text, Do = a }; }
         static void Menu(BarWindow b, FrameworkElement a, string kind, IEnumerable<MI> items, double width = 232, POINT? at = null)
         {
-            Flyout.Show(b, a, kind, width, delegate(Flyout f)
-            {
-                var t = f.T; var s = new StackPanel { Margin = new Thickness(6) }; s.Focusable = true; s.FocusVisualStyle = null; f.ContentRendered += delegate { s.Focus(); };
+            Flyout.Show(b, a, kind, width, f => { var s = Rows(f.T, items, delegate { f.Shut(); }); f.ContentRendered += delegate { s.Focus(); }; return s; }, b.Menu, false, at, false, 15); // items inset by 6 with corners of 9 follow the menu's own curve
+        }
+        static StackPanel Rows(Theme t, IEnumerable<MI> items, Action<MI> chosen)
+        {
+                var s = new StackPanel { Margin = new Thickness(6) }; s.Focusable = true; s.FocusVisualStyle = null;
                 foreach (var i in items)
                 {
                     var it = i; if (it.Text == null) { s.Children.Add(new Border { Height = 1, Background = C.B(t.Line), Margin = new Thickness(8, 5, 8, 5) }); continue; }
                     if (it.Do == null) { var h = U.Tx(t, it.Text, 12, true, true); h.Margin = new Thickness(11, 6, 11, 5); s.Children.Add(h); continue; }
                     FrameworkElement ic = it.Img != null ? (FrameworkElement)new Image { Source = it.Img, Width = 18, Height = 18 } : it.Icon != null ? new Ico(it.Icon, 16, t.Text, t.Accent) : null;
                     var tx = U.Tx(t, it.Text, 13); tx.Margin = new Thickness(ic == null ? 2 : 10, 0, 0, 0); var g = new DockPanel(); if (ic != null) g.Children.Add(ic); if (it.More) { var ch = new Ico("chevron-right", 13, t.Muted); DockPanel.SetDock(ch, Dock.Right); g.Children.Add(ch); } g.Children.Add(tx);
-                    var tap = new Tap(t, g, delegate { f.Shut(); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); U.Named(tap, it.Text); s.Children.Add(tap);
+                    var tap = new Tap(t, g, delegate { chosen(it); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); U.Named(tap, it.Text); s.Children.Add(tap);
                 }
                 s.PreviewKeyDown += delegate(object o, KeyEventArgs e) { var el = Keyboard.FocusedElement as UIElement; if (el == s && (e.Key == Key.Down || e.Key == Key.Up)) { s.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.First : FocusNavigationDirection.Last)); e.Handled = true; return; } if (el != null && (e.Key == Key.Down || e.Key == Key.Up)) { el.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous)); e.Handled = true; } };
                 return s;
-            }, b.Menu, false, at, false, 15); // items inset by 6 with corners of 9 follow the menu's own curve
         }
         public static void AppMenu(BarWindow b, FrameworkElement a, AppItem i)
         {
@@ -197,7 +215,7 @@ namespace Moonbar
         public static Tap TrayButton(Theme t, TrayIcon i, double size, double box)
         {
             bool twice = false; var im = new Image { Source = i.Img, Width = size, Height = size }; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); var b = new Tap(t, im, delegate { Tray.Click(i, false, twice); }) { Width = box, Height = box, Padding = new Thickness(0), Rad = new CornerRadius(Math.Min(8, t.Radius)) }; im.HorizontalAlignment = HorizontalAlignment.Center;
-            b.PreviewMouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { twice = e.ClickCount == 2; }; b.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; Tray.Click(i, true, false); }; return U.Tip(b, t, i.Label);
+            b.PreviewMouseLeftButtonDown += delegate(object o, MouseButtonEventArgs e) { twice = e.ClickCount == 2; }; b.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; if (i.Msg != 0 && Flyout.Open != null) Flyout.Open.Host(i.Pid); Tray.Click(i, true, false); }; return U.Tip(b, t, i.Label);
         }
         static FrameworkElement TrayGrid(Theme t, List<Action> ticks, bool card, bool rest = false)
         {
@@ -302,24 +320,5 @@ namespace Moonbar
         }
 
         // ---- start -------------------------------------------------------
-        public static void Start(BarWindow b, FrameworkElement a)
-        {
-            StartMenu.Load(); Flyout.Show(b, a, "start", 560, delegate(Flyout f)
-            {
-                var t = f.T; var s = new DockPanel { Margin = new Thickness(16), Height = Math.Min(560, b.Mon.Rc.H / b.Mon.Dpi / Store.S.PanelScale() - 230) }; var q = U.Input(t, "Search apps, or type anything to search the web", 15); var bar = new DockPanel(); bar.Children.Add(U.M(new Ico("magnifier", 18, t.Accent), 2, 0, 12)); bar.Children.Add(q); var card = U.Card(t, bar, 12); DockPanel.SetDock(card, Dock.Top); s.Children.Add(card);
-                Action<string, Action> foot = null; var ft = U.Split(U.Row(new Ico("house", 16, t.Muted), U.M(U.Tx(t, Demo.On ? "Moonbar" : Environment.UserName, 12.5, false, true), 8)), U.Row(PowerItems().Select(p => (UIElement)IcoBtn(t, p.Icon, p.Text, 17, delegate { f.Shut(); p.Do(); })).ToArray())); ft.Margin = new Thickness(2, 10, 0, 0); DockPanel.SetDock(ft, Dock.Bottom); s.Children.Add(ft); if (foot != null) foot = null;
-                var wrap = new WrapPanel(); var body = new StackPanel(); var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body, Focusable = false, Margin = new Thickness(0, 10, -8, 0) }; U.SoftEdges(sv); s.Children.Add(sv); var waiting = new List<KeyValuePair<Image, StartApp>>(); Action enter = null; int had = -1;
-                Func<string, ImageSource, Action, Action, StartApp, UIElement> tile = delegate(string n, ImageSource ic, Action go, Action pin, StartApp sa) { var im = new Image { Source = ic, Width = 34, Height = 34 }; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); if (ic == null && sa != null) waiting.Add(new KeyValuePair<Image, StartApp>(im, sa)); var x = U.Tx(t, n, 11.5); x.HorizontalAlignment = HorizontalAlignment.Center; x.Margin = new Thickness(0, 8, 0, 0); var tp = new Tap(t, U.Col(im, x), delegate { f.Shut(); go(); }) { Width = 88, Height = 84, Padding = new Thickness(5, 8, 5, 6), Rad = new CornerRadius(Math.Min(12, t.Radius)) }; U.Tip(tp, t, n + (pin != null ? " (right-click to pin)" : "")); if (pin != null) tp.MouseRightButtonUp += delegate { pin(); f.Shut(); }; return tp; };
-                Action fill = delegate
-                {
-                    var term = q.Text.Trim(); body.Children.Clear(); wrap = new WrapPanel(); waiting.Clear(); enter = null; had = StartMenu.Apps.Count; Action<string> head = n => { var h = U.Tx(t, n, 12, true, true); h.Margin = new Thickness(6, 6, 0, 4); body.Children.Add(h); };
-                    if (term == "") { head("Pinned"); var pw = new WrapPanel(); foreach (var i in AppTracker.Items.Where(i => i.Pin != null)) { var it = i; pw.Children.Add(tile(it.Name, it.Icon, delegate { AppTracker.Launch(AppTracker.LaunchPath(it)); }, null, null)); } body.Children.Add(pw); head(StartMenu.Ready ? "All apps" : "Loading apps\u2026"); }
-                    var hits = StartMenu.Apps.Where(x => term == "" || x.Name.IndexOf(term, StringComparison.CurrentCultureIgnoreCase) >= 0).OrderBy(x => term == "" ? 0 : x.Name.StartsWith(term, StringComparison.CurrentCultureIgnoreCase) ? 0 : x.Name.IndexOf(" " + term, StringComparison.CurrentCultureIgnoreCase) >= 0 ? 1 : 2).Take(term == "" ? 400 : 24).ToList();
-                    foreach (var h in hits) { var ap = h; Action go = delegate { AppTracker.Launch("shell:AppsFolder\\" + ap.Path); }; if (enter == null && term != "") enter = go; wrap.Children.Add(tile(ap.Name, ap.Icon, go, delegate { AppTracker.PinApp(ap); }, ap)); } body.Children.Add(wrap);
-                    if (term != "") { Action web = delegate { AppTracker.Launch("https://www.google.com/search?q=" + Uri.EscapeDataString(term)); }; if (enter == null) enter = web; body.Children.Add(U.M(new Tap(t, U.Row(new Ico("globe", 17, t.Accent), U.M(U.Tx(t, "Search the web for \u201C" + term + "\u201D", 13), 10)), delegate { f.Shut(); web(); }) { Padding = new Thickness(10), Bg = C.B(t.Soft) }, 2, 8, 8)); } sv.ScrollToTop();
-                };
-                q.TextChanged += delegate { fill(); }; q.KeyDown += delegate(object o, KeyEventArgs e) { if (e.Key == Key.Enter && enter != null) { f.Shut(); enter(); } }; f.ContentRendered += delegate { q.Focus(); }; f.Tick = delegate { if (had != StartMenu.Apps.Count) fill(); foreach (var w in waiting) if (w.Key.Source == null) w.Key.Source = w.Value.Icon; }; fill(); return s;
-            });
-        }
     }
 }

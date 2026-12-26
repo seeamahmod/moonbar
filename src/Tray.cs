@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -14,7 +15,7 @@ using System.Windows.Media.Imaging;
 
 namespace Moonbar
 {
-    public class TrayIcon { public IntPtr Wnd; public int Id, Msg, Ver; public Guid G; public string Tip = "", App = "", Exe = ""; public ImageSource Img; public bool Hidden, Promoted; public uint Pid; public string Key { get { var f = Path.GetFileName(Exe).ToLowerInvariant(); return f == "explorer.exe" ? f + G : f; } } public string Label { get { return Tip != "" ? Tip : App; } } }
+    public class TrayIcon { public IntPtr Wnd; public int Id, Msg, Ver; public Guid G; public string Tip = "", App = "", Exe = ""; public ImageSource Img; public bool Hidden, Promoted, Found; public uint Pid; public string Key { get { var f = Path.GetFileName(Exe).ToLowerInvariant(); return f == "explorer.exe" ? f + G : f; } } public string Label { get { return Tip != "" ? Tip : App; } } }
 
     /// Learns which icons other apps put in the Windows tray. Apps deliver them to the first window of class
     /// Shell_TrayWnd, so an invisible one stands in front, notes each message and hands it on to the real taskbar.
@@ -35,6 +36,9 @@ namespace Moonbar
         [DllImport("user32", CharSet = CharSet.Unicode)] static extern IntPtr GetProp(IntPtr h, string n);
         [DllImport("user32")] static extern bool ChangeWindowMessageFilterEx(IntPtr h, int m, int a, IntPtr s);
         [DllImport("user32")] static extern bool AllowSetForegroundWindow(uint pid);
+
+        [StructLayout(LayoutKind.Sequential)] struct ICONID { public int cb; public IntPtr wnd; public int id; public Guid g; }
+        [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref ICONID i, out RECT r);
 
         static readonly List<TrayIcon> icons = new List<TrayIcon>(); static readonly Dictionary<IntPtr, ImageSource> overlays = new Dictionary<IntPtr, ImageSource>();
         static WndProc trayProc, bandProc; static IntPtr tray, band; static bool started; static DateTime asked;
@@ -65,11 +69,48 @@ namespace Moonbar
                 if (tray == IntPtr.Zero) { Store.Log("tray window was refused"); return; }
                 ChangeWindowMessageFilterEx(tray, 0x4A, 1, IntPtr.Zero); foreach (var m in new[] { 64, 65, 79, 85 }) ChangeWindowMessageFilterEx(band, 0x400 + m, 1, IntPtr.Zero);
                 SetProp(tray, "TaskbandHWND", band); Raise(); SetTimer(tray, (IntPtr)1, 500, IntPtr.Zero);
-                ReadChoices(); asked = DateTime.UtcNow; SendNotifyMessage((IntPtr)0xFFFF, N.RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+                ReadChoices(); Ask(); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(3000); Find(); });
                 MSG q; while (GetMessage(out q, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref q);
             }
             catch (Exception e) { Store.Log(e); }
         }
+        /// Every app that hears this puts its icon in the tray again, this time through our stand-in.
+        static void Ask() { asked = DateTime.UtcNow; SendNotifyMessage((IntPtr)0xFFFF, N.RegisterWindowMessage("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero); }
+        static int again, finding;
+        /// Some icons never reach us: apps running with system rights, such as NVIDIA's, cannot hear that request, and a busy app may miss it.
+        /// Windows keeps a list of every icon it has ever shown and can say whether one is in its tray now, so the missing ones are added from there.
+        public static void Find()
+        {
+            if (App.Preview || tray == IntPtr.Zero || Interlocked.Exchange(ref finding, 1) == 1) return;
+            try
+            {
+                List<Choice> known; List<TrayIcon> had; lock (icons) { known = choices; had = icons.ToList(); } bool changed = false;
+                foreach (var i in had.Where(x => x.Found && x.Msg == 0 && !There(x.Wnd, x.Id, x.G))) lock (icons) changed |= icons.Remove(i);
+                var have = new HashSet<string>(had.Select(x => x.Exe), StringComparer.OrdinalIgnoreCase); Dictionary<uint, List<IntPtr>> wins = null; int added = 0; var running = new Dictionary<string, List<uint>>(StringComparer.OrdinalIgnoreCase); foreach (var p in Process.GetProcesses()) using (p) { List<uint> l; if (!running.TryGetValue(p.ProcessName, out l)) running[p.ProcessName] = l = new List<uint>(); l.Add((uint)p.Id); }
+                foreach (var app in known.Where(c => c.Exe != "" && !have.Contains(c.Exe) && !c.Exe.EndsWith("\\explorer.exe", StringComparison.OrdinalIgnoreCase)).GroupBy(c => c.Exe, StringComparer.OrdinalIgnoreCase))
+                {
+                    List<uint> pids; if (!running.TryGetValue(Path.GetFileNameWithoutExtension(app.Key), out pids)) continue; pids = pids.Where(p => { var at = N.ProcessPath(p); return at == "" || string.Equals(at, app.Key, StringComparison.OrdinalIgnoreCase); }).ToList(); // protected processes keep their path to themselves
+                    if (pids.Count == 0) continue; if (wins == null) wins = Windows();
+                    foreach (var c in app)
+                    {
+                        IntPtr at = IntPtr.Zero; uint pid = 0; foreach (var p in pids) { List<IntPtr> l; if (at != IntPtr.Zero || !wins.TryGetValue(p, out l)) continue; at = c.G != Guid.Empty ? There(l[0], 0, c.G) ? l[0] : at : l.FirstOrDefault(h => There(h, c.Id, Guid.Empty)); pid = p; }
+                        if (at == IntPtr.Zero) continue; var i = new TrayIcon { Found = true, Wnd = at, Id = Math.Max(0, c.Id), G = c.G, Pid = pid, Exe = c.Exe, App = NameOf(c.Exe), Tip = c.Tip, Img = Snapshot(c.Name) ?? Icons.App(c.Exe, false) };
+                        lock (icons) { if (icons.Any(x => string.Equals(x.Exe, c.Exe, StringComparison.OrdinalIgnoreCase))) break; i.Promoted = IsPromoted(i); icons.Add(i); } changed = true; added++; break;
+                    }
+                }
+                if (changed) { lock (icons) Version++; App.Ui(App.Changed); }
+                if (added > 2 && again++ < 3) Ask(); // that many at once means the request itself was missed; an answer also makes them clickable
+            }
+            catch (Exception e) { Store.Log(e); }
+            finally { finding = 0; }
+        }
+        static bool There(IntPtr wnd, int id, Guid g) { var i = new ICONID { wnd = wnd, id = id, g = g }; i.cb = Marshal.SizeOf(i); RECT r; return Shell_NotifyIconGetRect(ref i, out r) == 0; }
+        static Dictionary<uint, List<IntPtr>> Windows()
+        {
+            var d = new Dictionary<uint, List<IntPtr>>(); Action<IntPtr> add = h => { uint p; N.GetWindowThreadProcessId(h, out p); List<IntPtr> l; if (!d.TryGetValue(p, out l)) d[p] = l = new List<IntPtr>(); l.Add(h); };
+            N.EnumWindows(delegate(IntPtr h, IntPtr x) { add(h); return true; }, IntPtr.Zero); IntPtr m = IntPtr.Zero; while ((m = N.FindWindowEx((IntPtr)(-3), m, null, null)) != IntPtr.Zero) add(m); return d;
+        }
+        static ImageSource Snapshot(string name) { try { byte[] b; using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings\" + name)) b = k == null ? null : k.GetValue("IconSnapshot") as byte[]; if (b == null || b.Length < 8) return null; var f = BitmapFrame.Create(new MemoryStream(b), BitmapCreateOptions.None, BitmapCacheOption.OnLoad); f.Freeze(); return f; } catch { return null; } }
         static readonly object way = new object(); static volatile bool aside;
         /// Calls that must reach the real taskbar, such as reserving screen space. Windows looks the taskbar up by name and hands
         /// it memory only that process can open, so passing these on does not work: our stand-in steps behind it for the call.
@@ -131,7 +172,7 @@ namespace Moonbar
                 if (fresh || what == 0) i.Promoted = IsPromoted(i); Version++; return true;
             }
         }
-        class Choice { public string Exe; public int Id; public Guid G; public bool On; }
+        class Choice { public string Exe, Tip, Name; public int Id; public Guid G; public bool On; }
         static List<Choice> choices = new List<Choice>();
         static bool IsPromoted(TrayIcon i)
         {
@@ -147,7 +188,7 @@ namespace Moonbar
                 var l = new List<Choice>(); using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings")) if (k != null) foreach (var n in k.GetSubKeyNames()) using (var s = k.OpenSubKey(n))
                 {
                     if (s == null) continue; var exe = s.GetValue("ExecutablePath") as string ?? ""; Guid g; Guid.TryParse(s.GetValue("IconGuid") as string ?? "", out g); var id = s.GetValue("UID"); var on = s.GetValue("IsPromoted");
-                    l.Add(new Choice { Exe = exe.StartsWith("{") ? AppTracker.KnownExe(exe) : exe, G = g, Id = id == null ? -1 : unchecked((int)Convert.ToInt64(id)), On = on != null && Convert.ToInt64(on) == 1 });
+                    l.Add(new Choice { Exe = exe.StartsWith("{") ? AppTracker.KnownExe(exe) : exe, G = g, Id = id == null ? -1 : unchecked((int)Convert.ToInt64(id)), On = on != null && Convert.ToInt64(on) == 1, Tip = (s.GetValue("InitialTooltip") as string ?? "").Trim(), Name = n });
                 }
                 lock (icons) { choices = l; foreach (var i in icons) { bool on = IsPromoted(i); if (on != i.Promoted) { i.Promoted = on; Version++; } } }
             }
@@ -177,13 +218,17 @@ namespace Moonbar
         public static void Click(TrayIcon i, bool right, bool twice)
         {
             if (i.Msg == 0 && i.Exe.EndsWith("SecurityHealthSystray.exe", StringComparison.OrdinalIgnoreCase)) { AppTracker.Launch("windowsdefender:"); return; }
+            if (i.Msg == 0 && Path.GetFileName(i.Exe).StartsWith("nv", StringComparison.OrdinalIgnoreCase))
+            {
+                var l = StartMenu.Apps.Where(x => x.Name.StartsWith("NVIDIA ", StringComparison.OrdinalIgnoreCase)).ToList(); var a = l.FirstOrDefault(x => x.Name.EndsWith(right ? "Control Panel" : " App", StringComparison.OrdinalIgnoreCase)) ?? l.FirstOrDefault(); if (a != null) { AppTracker.Launch("shell:AppsFolder\\" + a.Path); return; }
+            }
             if (i.Msg == 0) { WinTaskbar.Peek(); return; }
             AllowSetForegroundWindow(i.Pid); POINT at; N.GetCursorPos(out at); bool sent = true;
             Action<int> say = m => { sent &= i.Ver >= 4 ? N.PostMessage(i.Wnd, i.Msg, (IntPtr)((at.Y & 0xFFFF) << 16 | (at.X & 0xFFFF)), (IntPtr)(i.Id << 16 | m)) : N.PostMessage(i.Wnd, i.Msg, (IntPtr)i.Id, (IntPtr)m); };
             say(0x200); if (right) { say(0x204); say(0x205); if (i.Ver >= 3) say(0x7B); } else { say(twice ? 0x203 : 0x201); say(0x202); if (i.Ver >= 3 && !twice) say(0x400); }
             if (!sent) { Store.Log("tray click refused by " + i.Label); WinTaskbar.Peek(); } // apps running as administrator accept clicks only from Windows
         }
-        public static void Dump() { foreach (var i in Shown()) Store.Log("tray: " + i.App + " | version " + i.Ver + " | clickable " + (i.Msg != 0) + " | " + (i.Promoted ? "on the bar" : "behind the arrow")); }
+        public static void Dump() { foreach (var i in Shown()) Store.Log("tray: " + i.App + " | version " + i.Ver + " | clickable " + (i.Msg != 0) + (i.Found ? " | found" : "") + " | " + (i.Promoted ? "on the bar" : "behind the arrow")); }
     }
 
     /// Unread counts that Store apps give Windows for their taskbar button. Reads only the numbers, never the notifications.

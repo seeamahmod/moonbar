@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
 
 namespace Moonbar
 {
@@ -81,9 +82,9 @@ namespace Moonbar
                 n++; Countdown.Tick(); NowPlaying.Poll(); Audio.Poll(); Weather.Poll();
                 if (n % 2 == 0 && !sampling) { sampling = true; ThreadPool.QueueUserWorkItem(delegate { try { Stats.Poll(); } finally { sampling = false; } Ui(Changed); }); } else if (Countdown.Running || Countdown.Rang) Changed();
                 if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick();
-                if (n % 3 == 1) Badges.Poll(); if (n % 10 == 5) ThreadPool.QueueUserWorkItem(delegate { Tray.ReadChoices(); });
+                if (n % 3 == 1) Badges.Poll(); if (n % 10 == 5) ThreadPool.QueueUserWorkItem(delegate { Tray.ReadChoices(); Tray.Find(); });
                 if (n % 4 == 0) { if (Mon.Signature() != monSig) Rebuild(true); else { if (Backdrops.CheckChanged()) foreach (var b in Bars) b.Build(); if (!WinTaskbar.Peeking) foreach (var m in Mon.All()) foreach (var b in Bars) if (b.Mon.Name == m.Name) b.Keep(m); } }
-            }; tick.Start();
+            }; tick.Start(); Tidy(20);
             var full = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; full.Tick += delegate { CheckFull(); }; full.Start();
         }
         static IntPtr Wnd(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool done)
@@ -102,7 +103,7 @@ namespace Moonbar
             else if (a == "open")
             {
                 var b = Bars.FirstOrDefault(x => x.Mon.Primary && x.Menu) ?? Bars.First(x => x.Mon.Primary); var d = Bars.First(x => x.Mon.Primary && !x.Menu);
-                if (v == "welcome") new Welcome().Show(); else if (v == "start") Panels.Start(d, d.Anchor("start")); else if (v == "hub") Panels.Hub(b, b.Anchor("hub") ?? b.Anchor("media")); else if (v == "control") Panels.Control(b, b.Anchor("control")); else if (v == "weather") Panels.WeatherPanel(b, b.Anchor("weather")); else if (v == "panel") Panels.Side(b); else if (v == "desktop") Panels.Desktop(new POINT { X = Mon.All().First(x => x.Primary).Rc.Left + 700, Y = 300 }); else if (v == "menu") Panels.BarMenu(b); else if (v == "tray") Panels.TrayPanel(b, b.Anchor("tray") ?? b.Anchor("control")); else if (v == "system") Panels.SystemMenu(b, b.Anchor("system")); else OpenSettings(v == "settings" ? "Themes" : v);
+                if (v == "welcome") new Welcome().Show(); else if (v == "start") Panels.Start(d, d.Anchor("start")); else if (v.StartsWith("options-")) Panels.AppOptionsOf(v.Substring(8)); else if (v == "hub") Panels.Hub(b, b.Anchor("hub") ?? b.Anchor("media")); else if (v == "control") Panels.Control(b, b.Anchor("control")); else if (v == "weather") Panels.WeatherPanel(b, b.Anchor("weather")); else if (v == "panel") Panels.Side(b); else if (v == "desktop") Panels.Desktop(new POINT { X = Mon.All().First(x => x.Primary).Rc.Left + 700, Y = 300 }); else if (v == "menu") Panels.BarMenu(b); else if (v == "tray") Panels.TrayPanel(b, b.Anchor("tray") ?? b.Anchor("control")); else if (v == "system") Panels.SystemMenu(b, b.Anchor("system")); else OpenSettings(v == "settings" ? "Themes" : v);
             }
         }
         public static void OpenSide() { var b = Bars.FirstOrDefault(x => x.Mon.Primary && x.Menu) ?? Bars.First(x => x.Mon.Primary); Panels.Side(b); }
@@ -121,17 +122,33 @@ namespace Moonbar
         static void BuildBars()
         {
             foreach (var b in Bars) b.Discard(); Bars.Clear(); monSig = Mon.Signature();
-            foreach (var m in Mon.All().Where(m => m.Primary || Store.S.AllMonitors)) { if (Theme.Cur.Layout == BarLayout.Mac) Bars.Add(new BarWindow(m, true)); Bars.Add(new BarWindow(m, false)); } foreach (var b in Bars) b.Show();
+            foreach (var m in Mon.All().Where(m => m.Primary || Store.S.AllMonitors)) { if (Theme.Cur.Layout == BarLayout.Mac) { var top = new BarWindow(m, true); top.Maxed(Preview ? Environment.GetCommandLineArgs().Contains("maxed") : !Demo.On && HasMaxed(m.Rc)); Bars.Add(top); } Bars.Add(new BarWindow(m, false)); } foreach (var b in Bars) b.Show();
         }
         public static void Rebuild(bool windows = false) { Store.Save(); Flyout.CloseAny(); if (windows || Bars.Any(b => b.Menu) != (Theme.Cur.Layout == BarLayout.Mac)) { Backdrops.CheckChanged(); BuildBars(); } else foreach (var b in Bars) { b.T = Theme.Cur; b.Place(); b.Build(); } }
         public static void ApplyDevice() { DeviceTheme.Apply(Theme.Cur); Backdrops.CheckChanged(); Rebuild(); }
         public static void SetTheme(string id) { if (Theme.All.All(t => t.Id != id)) return; Store.S.Theme = id; Store.S.Accent = ""; ApplyDevice(); if (settings != null) settings.Rebuild(); }
         public static void FlipDark() { var p = Theme.Cur.Pair; if (p != "" && Theme.Get(p).Dark != Theme.Cur.Dark) SetTheme(p); else { DeviceTheme.SetMode(!DeviceTheme.WindowsIsDark()); DeviceTheme.Broadcast(); } }
         public static void Changed() { foreach (var b in Bars) if (!b.Hidden_) b.Refresh(); }
-        public static void AppsChanged() { foreach (var b in Bars) { b.RefreshApps(); if (b.Menu) b.Refresh(); } }
+        public static void AppsChanged() { if (!Preview && !Demo.On) foreach (var b in Bars) if (b.Menu) b.Maxed(HasMaxed(b.Mon.Rc)); foreach (var b in Bars) { b.RefreshApps(); if (b.Menu) b.Refresh(); } }
         public static void OpenSettings(string page = "Themes") { if (settings == null) { settings = new SettingsWindow(page); settings.Closed += delegate { settings = null; }; settings.Show(); } else settings.GoTo(page); settings.Activate(); }
+        static DispatcherTimer tidy;
+        /// Starting up and drawing panels need large pictures for a moment. Once things are quiet, that memory goes back to Windows.
+        public static void Tidy(int after)
+        {
+            if (Preview) return; if (tidy == null) { tidy = new DispatcherTimer(DispatcherPriority.ApplicationIdle); tidy.Tick += delegate { if (Flyout.Open != null) return; tidy.Stop(); System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce; ThreadPool.QueueUserWorkItem(delegate { GC.Collect(); }); }; }
+            tidy.Stop(); tidy.Interval = TimeSpan.FromSeconds(after); tidy.Start();
+        }
         static readonly uint Me = (uint)Process.GetCurrentProcess().Id;
-        static void CheckFull() { foreach (var b in Bars) b.Hide_(WinTaskbar.Peeking || IsFull(b.Mon.Rc)); }
+        static void CheckFull() { foreach (var g in Bars.GroupBy(b => b.Mon.Name)) { bool full = WinTaskbar.Peeking || IsFull(g.First().Mon.Rc); foreach (var b in g) { b.Hide_(full); if (b.Menu) b.Maxed(HasMaxed(b.Mon.Rc)); } } }
+        /// Whether any app is maximized on this screen.
+        static bool HasMaxed(RECT m)
+        {
+            bool yes = false; N.EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                if (!N.IsZoomed(h) || !N.IsWindowVisible(h) || N.IsIconic(h)) return true; int cl; if (N.DwmGetWindowAttribute(h, 14, out cl, 4) == 0 && cl != 0) return true;
+                RECT r; N.GetWindowRect(h, out r); int x = (r.Left + r.Right) / 2, y = (r.Top + r.Bottom) / 2; yes = x >= m.Left && x < m.Right && y >= m.Top && y < m.Bottom; return !yes;
+            }, IntPtr.Zero); return yes;
+        }
         /// Whether the front window on this screen fills it. Each screen is judged alone, so a full-screen video
         /// stays clear of the bar while another screen is in use.
         static bool IsFull(RECT m)
@@ -174,8 +191,8 @@ namespace Moonbar
             Access.Try = string.Join(" ", Environment.GetCommandLineArgs().Where(x => x == "stark" || x == "solid")); var s = Store.S; s.ThemeBorders = s.ThemeMode = false; s.AllMonitors = false; s.Accent = ""; s.Hidden.Clear(); var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; app.DispatcherUnhandledException += delegate(object o, DispatcherUnhandledExceptionEventArgs e) { Store.Log(e.Exception); e.Handled = true; };
             app.Startup += delegate
             {
-                Badges.Poll(); AppTracker.Start(); Audio.Poll(); Stats.Poll(); NowPlaying.Poll(); Weather.Poll(); StartMenu.Load(); var jobs = new Queue<Action>(); string[] kinds = { "", "start", "hub", "control", "weather", "panel", "desktop" };
-                foreach (var t in Theme.All.Where(x => only == null || only.Contains(x.Id))) { var id = t.Id; jobs.Enqueue(delegate { Flyout.CloseAny(); s.Theme = id; Backdrops.CheckChanged(); BuildBars(); }); foreach (var k in kinds) { var kind = k; if (kind != "" && id != "glass-dark" && id != "glass-light" && id != "gate-day" && id != "gate-night" && kind != "control") continue; jobs.Enqueue(delegate { if (kind != "") Run("open:" + kind); }); jobs.Enqueue(delegate { Stats.Poll(); Changed(); if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick(); }); jobs.Enqueue(delegate { Shot(dir); Flyout.CloseAny(); }); } }
+                Badges.Poll(); AppTracker.Start(); Audio.Poll(); Stats.Poll(); NowPlaying.Poll(); Weather.Poll(); StartMenu.Load(); var jobs = new Queue<Action>(); string[] kinds = { "", "start", "hub", "control", "weather", "panel", "desktop" }; var ask = Environment.GetCommandLineArgs().FirstOrDefault(x => x.StartsWith("kinds=")); if (ask != null) kinds = ask.Substring(6).Split(','); if (Environment.GetCommandLineArgs().Contains("grid")) s.StartView = "Grid";
+                foreach (var t in Theme.All.Where(x => only == null || only.Contains(x.Id))) { var id = t.Id; jobs.Enqueue(delegate { Flyout.CloseAny(); s.Theme = id; Backdrops.CheckChanged(); BuildBars(); }); foreach (var k in kinds) { var kind = k; if (kind != "" && id != "glass-dark" && id != "glass-light" && id != "gate-day" && id != "gate-night" && kind != "control") continue; jobs.Enqueue(delegate { if (kind.StartsWith("options-")) Run("open:start"); if (kind != "") Run("open:" + kind); }); jobs.Enqueue(delegate { Stats.Poll(); Changed(); if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick(); }); jobs.Enqueue(delegate { Shot(dir, ask != null ? id + "-" + kind : null); Panels.Popped = null; Flyout.CloseAny(); }); } }
                 jobs.Enqueue(delegate { Current.Shutdown(); }); int wait = 0; var d = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) }; d.Tick += delegate { if (wait++ < 20) return; if (jobs.Count > 0) jobs.Dequeue()(); }; d.Start();
             }; app.Run();
         }
@@ -201,6 +218,7 @@ namespace Moonbar
                 dc.DrawImage(Backdrops.Sharp(m), new Rect(0, 0, w, h)); if (Demo.Current != null && Demo.Current.Desktop) Demo.Icons(dc);
                 foreach (var win in Current.Windows.OfType<Window>().Where(x => x.IsVisible && (x is Flyout || x is BarWindow || x is Welcome)))
                 { RECT r; N.GetWindowRect(new WindowInteropHelper(win).Handle, out r); if (Preview) { r.Top -= Away; r.Bottom -= Away; } var e = (FrameworkElement)win.Content; if (e == null || r.Left < m.Rc.Left - 60 || r.Left >= m.Rc.Right) continue; var at = new Rect((r.Left - m.Rc.Left) / k, (r.Top - m.Rc.Top) / k, e.ActualWidth, e.ActualHeight); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, at.Width, at.Height) }, null, at); }
+                var pop = Panels.Popped; if (pop != null) { var p = Preview ? new Point(m.Rc.Left + 900 * k, m.Rc.Top + 230 * k) : pop.PointToScreen(new Point()); dc.DrawRectangle(new VisualBrush(pop) { Stretch = Stretch.None }, null, new Rect((p.X - m.Rc.Left) / k, (p.Y - m.Rc.Top) / k, pop.ActualWidth, pop.ActualHeight)); }
             }
             Save(v, (int)w, (int)h, Path.Combine(dir, name != null ? name + ".png" : Theme.Cur.Id + (Flyout.Open != null ? "-" + Flyout.Open.Kind : "") + ".png"));
             if (settings != null) { var e = (FrameworkElement)settings.Content; var sv = new DrawingVisual(); using (var dc = sv.RenderOpen()) { var r = new Rect(0, 0, e.ActualWidth, e.ActualHeight); dc.DrawRectangle(settings.Background, null, r); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None }, null, r); } Save(sv, (int)e.ActualWidth, (int)e.ActualHeight, Path.Combine(dir, "settings.png")); }

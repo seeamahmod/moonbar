@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -23,7 +24,7 @@ namespace Moonbar
             letter = U.Tx(t, "", t.Icon * .5, true); letter.HorizontalAlignment = HorizontalAlignment.Center;
             pic = new Grid { Width = t.Icon, Height = t.Icon, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = mac ? VerticalAlignment.Bottom : VerticalAlignment.Center, RenderTransformOrigin = new Point(.5, t.Retro ? .5 : b.Top_ ? 0 : 1) };
             pic.Children.Add(letter); pic.Children.Add(img); var tg = new TransformGroup(); if (!mac) tg.Children.Add(Zoom); tg.Children.Add(hop); pic.RenderTransform = tg;
-            if (mac) pic.Margin = new Thickness(0, 0, 0, 14); // the same room above, below and beside the icons
+            if (mac) pic.Margin = new Thickness(0, 0, 0, 17); // the same room above, below and beside the icons
             count = new TextBlock { FontFamily = t.Face, FontWeight = FontWeights.Bold, Foreground = C.B(C.Hex("#2B1700")), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             badge = new Border { Background = C.B(C.Hex("#FFA63D")), Child = count, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
             over = new Image { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false }; RenderOptions.SetBitmapScalingMode(over, BitmapScalingMode.HighQuality); pic.Children.Add(over); pic.Children.Add(badge); SizeBadge();
@@ -48,7 +49,7 @@ namespace Moonbar
             if (t.Mark == Mark.Block) { mark.Background = C.B(C.A(c, i.Active ? .28 : .10)); mark.BorderBrush = C.B(c); mark.BorderThickness = new Thickness(0, 0, 0, 2); return; }
             double w = t.Mark == Mark.Dot ? 4 : i.Active ? 16 : 6, h = t.Mark == Mark.Dot ? 4 : 3;
             if (mac) c = i.Alert ? c : C.A(t.Text, .8);
-            mark.Width = w; mark.Height = h; mark.CornerRadius = new CornerRadius(h / 2); mark.Background = C.B(c); mark.Margin = new Thickness(0, 0, 0, mac ? 5 : t.Layout == BarLayout.Full ? 2 : 3);
+            mark.Width = w; mark.Height = h; mark.CornerRadius = new CornerRadius(h / 2); mark.Background = C.B(c); mark.Margin = new Thickness(0, 0, 0, mac ? 6 : t.Layout == BarLayout.Full ? 2 : 3);
             mark.Effect = null; if (t.Mark == Mark.Glow) { mark.BorderThickness = new Thickness(0); mark.Background = new LinearGradientBrush(t.Accent, i.Active ? t.Accent2 : t.Accent, 0); mark.Opacity = i.Active || i.Alert ? 1 : .55; }
             if (fresh && U.Motion) { Opacity = 0; U.Anim(this, OpacityProperty, 1, 260); }
             if (!fresh && !was && i.Running) Hop(1);
@@ -59,7 +60,7 @@ namespace Moonbar
             double h = Math.Max(mac ? 23 : 17, (mac ? 19 : 16) / bar.Sc) * (mac ? Cur : 1), o = h * .28;
             badge.MinWidth = badge.Height = over.Width = over.Height = h; badge.CornerRadius = new CornerRadius(h / 2); badge.Padding = new Thickness(h * .24, 0, h * .24, 0); count.FontSize = h * .66; badge.Margin = over.Margin = new Thickness(-24, -o, -o, 0);
         }
-        public void Apply(double s) { Cur = s; if (mac) { SizeBadge(); pic.Width = pic.Height = t.Icon * s; Width = t.Icon * s + 13; Height = Math.Max(t.Height, t.Icon * s + 16); } else { Zoom.ScaleX = Zoom.ScaleY = s; if (!t.Retro) Width = t.Icon * s + 14; } }
+        public void Apply(double s) { Cur = s; if (mac) { SizeBadge(); pic.Width = pic.Height = t.Icon * s; Width = t.Icon * s + 13; Height = Math.Max(t.Height, t.Icon * s + 19); } else { Zoom.ScaleX = Zoom.ScaleY = s; if (!t.Retro) Width = t.Icon * s + 14; } }
         public void Hop(int times)
         {
             if (!U.Motion) return; var a = new DoubleAnimationUsingKeyFrames(); double up = mac ? -20 : -7;
@@ -255,7 +256,7 @@ namespace Moonbar
             ups.Add(delegate
             {
                 var l = Tray.Shown(); if (seen == Tray.Version || Drag.On) return; seen = Tray.Version; r.Children.Clear(); Arrow = null; r.Margin = new Thickness(l.Count == 0 ? 0 : 4, 0, 0, 0);
-                if (l.Count > 0) { Tap m = null; m = U.Tip(new Tap(T, new Ico("chevron-up", 14, T.Text), delegate { Panels.TrayPanel(this, m); }) { Width = 26, Height = 26, Padding = new Thickness(6), Focusable = false }, T, "Show hidden icons"); r.Children.Add(m); Arrow = m; }
+                if (l.Count > 0) { Tap m = null; m = U.Tip(new Tap(T, new Ico(Top_ ? "chevron-down" : "chevron-up", 14, T.Text), delegate { Panels.TrayPanel(this, m); }) { Width = 26, Height = 26, Padding = new Thickness(6), Focusable = false }, T, "Show hidden icons"); r.Children.Add(m); Arrow = m; }
                 foreach (var i in l.Where(x => x.Promoted)) { var b = Panels.TrayButton(T, i, 17, 26); b.Focusable = false; r.Children.Add(b); Tray.Draggable(b, i, 17, r); }
             }); return r;
         }
@@ -306,7 +307,7 @@ namespace Moonbar
         /// The divider: drag it up for a bigger Dock, down for a smaller one, as on a Mac.
         FrameworkElement Divider()
         {
-            var g = new Grid { Width = 13, Height = T.Height, Background = Brushes.Transparent, Cursor = Cursors.SizeNS, VerticalAlignment = VerticalAlignment.Bottom }; g.Children.Add(new Rectangle { Width = 1, Height = 48, Fill = C.B(C.A(T.Text, .22)), Margin = new Thickness(0, 0, 0, 14), VerticalAlignment = VerticalAlignment.Bottom });
+            var g = new Grid { Width = 13, Height = T.Height, Background = Brushes.Transparent, Cursor = Cursors.SizeNS, VerticalAlignment = VerticalAlignment.Bottom }; g.Children.Add(new Rectangle { Width = 1, Height = 48, Fill = C.B(C.A(T.Text, .22)), Margin = new Thickness(0, 0, 0, 17), VerticalAlignment = VerticalAlignment.Bottom });
             bool on = false; var from = new POINT(); double size = 1; Action end = delegate { if (!on) return; on = Drag.On = false; if (g.IsMouseCaptured) g.ReleaseMouseCapture(); DockSized(); App.AppsChanged(); };
             g.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs a) { if (!g.CaptureMouse()) return; Flyout.CloseAny(); N.GetCursorPos(out from); size = Sc; on = Drag.On = true; foreach (var b in Docks) b.Stretch_(); a.Handled = true; };
             g.MouseMove += delegate { if (!on) return; POINT p; N.GetCursorPos(out p); double tall = T.Height * Mon.Dpi; SizeDocks(size + (from.Y - p.Y) / tall); };
@@ -316,18 +317,64 @@ namespace Moonbar
         {
             var g = new Grid(); g.Children.Add(new GlassPanel(T, back) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom, Shadow = 10, Own = true, Pictures = true }); Light_(g);
             var bin = new AppButton(this, T, new AppItem { Key = "bin", Name = "Recycle Bin", Icon = Icons.App("shell:RecycleBinFolder", false), Pin = new Pin { Name = "Recycle Bin", Launch = "shell:RecycleBinFolder" } }); ends.Add(bin);
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Bottom }; if (Store.S.ShowStart) r.Children.Add(StartButton()); if (Store.S.ShowSearch) r.Children.Add(SearchButton()); if (Store.S.Shows("apps")) r.Children.Add(Apps()); r.Children.Add(Divider()); r.Children.Add(bin); g.Children.Add(Swell(r)); return g;
+            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(11, 0, 11, 0), VerticalAlignment = VerticalAlignment.Bottom }; if (Store.S.ShowStart) r.Children.Add(StartButton()); if (Store.S.ShowSearch) r.Children.Add(SearchButton()); if (Store.S.Shows("apps")) r.Children.Add(Apps()); r.Children.Add(Divider()); r.Children.Add(bin); g.Children.Add(Swell(r)); return g;
         }
         FrameworkElement MenuBar()
         {
-            var g = new Grid { Height = 30 }; g.Children.Add(new GlassPanel(T, back) { Flat = true, TopEdge = true, Radius = 0, Shadow = 0 }); Func<string, string, bool, Action<FrameworkElement>, Tap> mi = delegate(string id, string text, bool bold, Action<FrameworkElement> f) { Tap b = null; b = Chip(id, U.Tx(T, text, 13, bold), null, delegate { f(b); }); b.Margin = new Thickness(0, 3, 0, 3); b.Rad = new CornerRadius(6); return b; };
-            Tap logo = null; logo = Chip("system", new Image { Source = WinLogo.Plain(T.Text), Width = 15, Height = 15 }, "System", delegate { Panels.SystemMenu(this, logo); }); logo.Margin = new Thickness(0, 3, 0, 3); logo.Rad = new CornerRadius(6);
+            var g = new Grid { Height = 30, Background = C.B(C.A(Colors.Black, .012)) }; plate = new GlassPanel(T, back) { Flat = true, TopEdge = true, Radius = 0, Shadow = 0 }; g.Children.Add(plate); // a trace of colour, or clicks would fall through to the desktop
+            Func<string, string, bool, Action<FrameworkElement>, Tap> mi = delegate(string id, string text, bool bold, Action<FrameworkElement> f) { Tap b = null; b = Chip(id, U.Tx(T, text, 13, bold), null, delegate { f(b); }); b.Margin = new Thickness(0, 3, 0, 3); b.Rad = new CornerRadius(6); return b; };
+            Tap logo = null; logo = Chip("system", new Image { Source = WinLogo.Plain(T.Text), Tag = T.Text, Width = 15, Height = 15 }, "System", delegate { Panels.SystemMenu(this, logo); }); logo.Margin = new Thickness(0, 3, 0, 3); logo.Rad = new CornerRadius(6);
             var app = mi("appmenu", "", true, delegate(FrameworkElement a) { Panels.ActiveMenu(this, a); }); ups.Add(delegate { ((TextBlock)app.Content).Text = AppTracker.ForegroundName; });
             var L = U.Row(logo, app, mi("go", "Go", false, delegate(FrameworkElement a) { Panels.GoMenu(this, a); }), mi("window", "Window", false, delegate(FrameworkElement a) { Panels.WindowMenu(this, a); })); L.HorizontalAlignment = HorizontalAlignment.Left; L.Margin = new Thickness(8, 0, 0, 0); g.Children.Add(L);
             var r = new List<UIElement>(); UIElement live = null; foreach (var id in Shown.Where(x => x != "apps" && x != "clock")) { var e = Item(id); if (id == "media") { live = e; ((Tap)e).Bg = C.B(T.Soft); U.M((Tap)e, 4, 0, 4); } r.Add(e); }
             Tap find = null; find = Chip("search", new Ico("magnifier", 16, T.Text), "Search", delegate { Panels.Start(this, find); }); r.Add(find); if (Store.S.Shows("clock")) r.Add(ClockChip()); // the clock ends a Mac menu bar
-            foreach (var e in r.OfType<Tap>()) { e.Margin = new Thickness(e.Margin.Left, 2, e.Margin.Right, 2); e.Rad = new CornerRadius(e == live ? 13 : 6); } var R = U.Row(r.ToArray()); R.HorizontalAlignment = HorizontalAlignment.Right; R.Margin = new Thickness(0, 0, 8, 0); g.Children.Add(R); return g;
+            foreach (var e in r.OfType<Tap>()) { e.Margin = new Thickness(e.Margin.Left, 2, e.Margin.Right, 2); e.Rad = new CornerRadius(e == live ? 13 : 6); } var R = U.Row(r.ToArray()); R.HorizontalAlignment = HorizontalAlignment.Right; R.Margin = new Thickness(0, 0, 8, 0); g.Children.Add(R); rows = new[] { L, R }; pale = null; shaded = ""; ups.Add(Shade); Plate(false); return g;
         }
+        GlassPanel plate; StackPanel[] rows; bool maxed;
+        /// The menu bar's frosted strip is there while an app is maximized on its screen. Over the bare desktop the bar is clear.
+        public void Maxed(bool on) { if (on == maxed) return; maxed = on; if (plate != null) Plate(true); }
+        void Plate(bool ease)
+        {
+            bool on = maxed || Access.Solid || Access.Stark; U.Anim(plate, OpacityProperty, on ? 1 : 0, ease ? 220 : 1);
+            Shade(); if (!ease) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(Shade));
+        }
+        bool? pale; string shaded = ""; Backdrop shadedOn; readonly List<KeyValuePair<FrameworkElement, double[]>> behind = new List<KeyValuePair<FrameworkElement, double[]>>();
+        /// The whole menu bar is written in one colour, white or black, whichever reads better across everything behind it.
+        /// Only an item that is still hard to read there (below 3 to 1) gets a faint, wide shadow of the opposite shade.
+        void Shade()
+        {
+            if (rows == null) return; bool light = pale ?? T.Dark; var b = T.Blur ? Backdrops.Edge(Mon, true) : null; Theme day = T.Inked(false), night = T.Inked(true);
+            bool strip_ = maxed || Access.Solid || Access.Stark; var items = b == null || b.Near == null ? new List<FrameworkElement>() : rows.SelectMany(r => r.Children.OfType<FrameworkElement>()).Where(x => x.IsVisible && x.ActualWidth >= 2 && IsAncestorOf(x)).ToList();
+            var now = strip_ + string.Join(" ", items.Select(x => (int)(x.TranslatePoint(new Point(0, 0), this).X / 4) + "+" + (int)(x.ActualWidth / 4)).ToArray());
+            if (items.Count > 0 && (now != shaded || b != shadedOn))
+            {
+                shaded = now; shadedOn = b; behind.Clear(); var from = strip_ ? b.Far : b.Near; double k = Mon.Dpi / b.Step, sum = 0, all = 0; int tall = Math.Max(1, Math.Min(b.H, (int)(ReserveDip * k)));
+                foreach (var x in items)
+                {
+                    double at = x.TranslatePoint(new Point(0, 0), this).X * k, end = x.TranslatePoint(new Point(x.ActualWidth, 0), this).X * k; var l = new List<double>();
+                    for (int y = 0; y < tall; y += 2) for (int i = Math.Max(0, (int)at); i < Math.Min(b.W, end); i += 2) { int p = (y * b.W + i) * 4; var c = Color.FromRgb(from[p + 2], from[p + 1], from[p]); l.Add(C.Lum(strip_ ? C.Mix(c, T.Tint, T.Alpha) : c)); }
+                    if (l.Count == 0) continue; l.Sort(); double white = Apart(night.Text, l[(int)((l.Count - 1) * .7)]), black = Apart(day.Text, l[(int)((l.Count - 1) * .3)]); behind.Add(new KeyValuePair<FrameworkElement, double[]>(x, new[] { white, black })); sum += Math.Log(Math.Min(white, 4.5) / Math.Min(black, 4.5)) * x.ActualWidth; all += x.ActualWidth;
+                }
+                if (all == 0) { shaded = ""; return; } double lean = sum / all; light = lean > ((pale ?? true) ? -.7 : -.55); pale = light; // beyond 4.5 to 1 more contrast counts for nothing; close calls go to white, and a little slack stops it flipping back and forth
+            }
+            foreach (var r in rows) Ink(r, light ? night : day); var shade = light ? Colors.Black : Colors.White;
+            foreach (var x in behind) { var had = x.Key.Effect as System.Windows.Media.Effects.DropShadowEffect; bool need = x.Value[light ? 0 : 1] < (had == null ? 3 : 3.3); if (need == (had != null) && (had == null || had.Color == shade)) continue; x.Key.Effect = need ? Soft(16, shade) : null; }
+        }
+        static double Apart(Color ink, double behind) { double i = C.Lum(ink); return (Math.Max(i, behind) + .05) / (Math.Min(i, behind) + .05); }
+        /// Writes text, icons and gauges in this theme's one ink. Pictures, such as other apps' tray icons, stay as they are.
+        static void Ink(DependencyObject o, Theme to)
+        {
+            var t = o as TextBlock; var i = o as Ico; var g = o as Image; var p = o as Tap; var r = o as Ring; var s = o as Spark; var w = o as Wave;
+            if (t != null) { var b = t.Foreground as SolidColorBrush; if (b == null || b.Color != to.Text) t.Foreground = C.B(to.Text); }
+            else if (i != null) i.Set(i.Name_, to.Text, to.Text);
+            else if (g != null && g.Tag is Color) { if ((Color)g.Tag != to.Text) { g.Tag = to.Text; g.Source = WinLogo.Plain(to.Text); } }
+            else if (p != null) p.Over = C.B(to.Hover);
+            else if (r != null && r.T != to) { r.T = to; r.InvalidateVisual(); }
+            else if (s != null && s.T != to) { s.T = to; s.InvalidateVisual(); }
+            else if (w != null && w.T != to) { w.T = to; w.InvalidateVisual(); }
+            for (int n = 0; n < VisualTreeHelper.GetChildrenCount(o); n++) Ink(VisualTreeHelper.GetChild(o, n), to);
+        }
+        static System.Windows.Media.Effects.Effect Soft(double blur, Color c) { return new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = blur, Opacity = .4, Color = c }; }
         public FrameworkElement Anchor(string id) { FrameworkElement e; return anchors.TryGetValue(id, out e) ? e : null; }
         public IntPtr Hwnd { get { return hwnd; } }
     }

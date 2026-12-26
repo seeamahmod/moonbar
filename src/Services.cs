@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -36,14 +37,14 @@ namespace Moonbar
 
     static class Audio
     {
-        static IAudioEndpointVolume vol; static IAudioMeterInformation meter; static string id = ""; static Guid g = Guid.Empty;
+        static IMMDeviceEnumerator en; static IAudioEndpointVolume vol; static IAudioMeterInformation meter; static string id = ""; static Guid g = Guid.Empty;
         public static string Device = "";
         public static float Volume; public static bool Muted, Ok;
         public static void Poll()
         {
             if (Demo.On) return; try
             {
-                var en = (IMMDeviceEnumerator)new MMDeviceEnumerator(); IMMDevice d; string nid;
+                if (en == null) en = (IMMDeviceEnumerator)new MMDeviceEnumerator(); IMMDevice d; string nid;
                 if (en.GetDefaultAudioEndpoint(0, 1, out d) != 0) { Ok = false; vol = null; meter = null; id = ""; Device = "No output"; return; }
                 d.GetId(out nid);
                 if (nid != id)
@@ -59,7 +60,7 @@ namespace Moonbar
                 }
                 vol.GetMasterVolumeLevelScalar(out Volume); vol.GetMute(out Muted); Ok = true;
             }
-            catch (Exception) { Ok = false; vol = null; meter = null; id = ""; }
+            catch (Exception) { Ok = false; en = null; vol = null; meter = null; id = ""; }
         }
         public static void Set(double v) { if (vol == null) return; Volume = (float)Math.Max(0, Math.Min(1, v)); vol.SetMasterVolumeLevelScalar(Volume, ref g); if (Muted && Volume > 0) Mute(false); }
         public static void Mute(bool m) { if (vol == null) return; Muted = m; vol.SetMute(m, ref g); }

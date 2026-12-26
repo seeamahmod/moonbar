@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -120,7 +121,7 @@ namespace Moonbar
         [DllImport("shell32")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, out IPropertyStore s);
         [DllImport("shell32", CharSet = CharSet.Unicode)]
         public static extern int SHCreateItemFromParsingName(string path, IntPtr bc, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory f);
-        [DllImport("ole32")] static extern int PropVariantClear(ref PROPVARIANT v);
+        [DllImport("ole32")] public static extern int PropVariantClear(ref PROPVARIANT v);
         [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
         [DllImport("dwmapi")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int s);
         [DllImport("gdi32")] public static extern bool DeleteObject(IntPtr h);

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,7 +20,7 @@ namespace Moonbar
         public bool Running { get { return Wins.Count > 0; } }
     }
     class WinInfo { public string Key, Exe, Aumid; }
-    public class StartApp { public string Name, Path; public ImageSource Icon; }
+    public class StartApp { public string Name, Path, Folder = ""; public DateTime Added; public bool New, Hidden, Loose; public ImageSource Icon; }
 
     static class AppTracker
     {
@@ -32,7 +33,7 @@ namespace Moonbar
         {
             me = (uint)Process.GetCurrentProcess().Id;
             debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) }; debounce.Tick += delegate { debounce.Stop(); Refresh(); };
-            slow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) }; slow.Tick += delegate { Refresh(); }; slow.Start();
+            slow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3000) }; slow.Tick += delegate { Refresh(); }; slow.Start();
             hook = delegate(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint t, uint tm)
             {
                 if (obj != 0 && ev != 3) return;
@@ -60,6 +61,7 @@ namespace Moonbar
             uint pid; N.GetWindowThreadProcessId(h, out pid); var exe = N.ProcessPath(pid); string au = "", key;
             if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) au = N.WindowAumid(h); else au = N.ProcessAumid(pid);
             key = au != "" ? au.ToLowerInvariant() : exe.ToLowerInvariant(); if (key == "") key = "pid" + pid;
+            if (au == "" && exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return new WinInfo { Key = key + h, Exe = exe, Aumid = au }; // a Store app still opening; ask again next time
             return cache[h] = new WinInfo { Key = key, Exe = exe, Aumid = au };
         }
         static bool Match(Pin p, WinInfo w)
@@ -90,7 +92,7 @@ namespace Moonbar
             foreach (var h in wins)
             {
                 var w = Info(h); var it = items.FirstOrDefault(x => Match(x.Pin, w)) ?? loose.FirstOrDefault(x => x.Key == w.Key);
-                if (it == null) loose.Add(it = new AppItem { Key = w.Key, Name = NameOf(w, h), Exe = w.Exe, Aumid = w.Aumid, Icon = Icons.App(w.Aumid != "" ? "shell:AppsFolder\\" + w.Aumid : w.Exe, false) ?? Icons.App(w.Exe, false) });
+                if (it == null) loose.Add(it = new AppItem { Key = w.Key, Name = NameOf(w, h), Exe = w.Exe, Aumid = w.Aumid, Icon = Icons.App(w.Aumid != "" ? "shell:AppsFolder\\" + w.Aumid : w.Exe, false) ?? Icons.App(w.Exe, false) }); if (w.Aumid == "" && !Icons.Has(w.Exe)) it.Icon = Icons.OfWindow(h) ?? it.Icon;
                 it.Wins.Add(h); if (h == Foreground) it.Active = true; if (alerts.Contains(h)) it.Alert = true; if (it.Badge == "") it.Badge = Badges.Of(w.Aumid); if (it.Overlay == null && Store.S.Badges) it.Overlay = Tray.Overlay(h);
             }
             foreach (var l in loose) if (!order.Contains(l.Key)) order.Add(l.Key);
@@ -219,8 +221,10 @@ namespace Moonbar
                 catch (Exception e) { Store.Log(e); }
                 l = l.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
                 if (Demo.On) l = Demo.Listed(l);
+                var old = Apps.GroupBy(a => a.Path).ToDictionary(g => g.Key, g => g.First().Icon); foreach (var a in l) { ImageSource had; if (old.TryGetValue(a.Path, out had)) a.Icon = had; } if (!Ready && !Demo.On) App.Ui(delegate { Apps = l; Ready = true; AppTracker.Refresh(); App.Changed(); }); // names first, the extras a moment later
+                if (!Demo.On) try { var w = Stopwatch.StartNew(); bool first = StartData.Sign == ""; StartData.Read(l); if (first) Store.Log("start list: " + l.Count + " apps, extras in " + w.ElapsedMilliseconds + " ms"); } catch (Exception e) { Store.Log(e); }
                 App.Ui(delegate { Apps = l; Ready = true; AppTracker.Refresh(); App.Changed(); });
-                foreach (var a in l) { var s = a; var ic = Icons.Load("shell:AppsFolder\\" + a.Path, 48); App.Ui(delegate { s.Icon = ic; }); }
+                foreach (var a in l.Where(x => x.Icon == null).ToList()) { var s = a; var ic = Icons.Load("shell:AppsFolder\\" + a.Path, 48); App.Ui(delegate { s.Icon = ic; }); }
                 App.Ui(delegate { loading = false; });
             });
             t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Start();
@@ -229,11 +233,23 @@ namespace Moonbar
 
     static class Icons
     {
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern uint ExtractIconEx(string f, int i, IntPtr a, IntPtr b, uint n);
+        [DllImport("user32")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, int f, int ms, out IntPtr r);
+        [DllImport("user32")] static extern IntPtr GetClassLongPtr(IntPtr h, int i);
+        static readonly Dictionary<string, bool> own = new Dictionary<string, bool>(); static readonly Dictionary<IntPtr, ImageSource> windows = new Dictionary<IntPtr, ImageSource>(); static readonly Dictionary<string, int> missed = new Dictionary<string, int>();
+        /// Whether this program carries an icon of its own.
+        public static bool Has(string exe) { bool b; if (own.TryGetValue(exe, out b)) return b; return own[exe] = exe == "" || !File.Exists(exe) || ExtractIconEx(exe, -1, IntPtr.Zero, IntPtr.Zero, 0) > 0; }
+        /// The icon a window shows for itself, for programs that have none in their file.
+        public static ImageSource OfWindow(IntPtr h)
+        {
+            ImageSource s; if (windows.TryGetValue(h, out s)) return s; IntPtr i; SendMessageTimeout(h, 0x7F, (IntPtr)1, IntPtr.Zero, 2, 100, out i); if (i == IntPtr.Zero) i = GetClassLongPtr(h, -14); if (i == IntPtr.Zero) return null;
+            try { var b = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(i, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions()); b.Freeze(); return windows[h] = b; } catch { return null; }
+        }
         static readonly Dictionary<string, ImageSource> apps = new Dictionary<string, ImageSource>();
         public static ImageSource App(string path, bool small)
         {
             ImageSource s; if (string.IsNullOrEmpty(path)) return null; if (apps.TryGetValue(path, out s)) return s;
-            return apps[path] = Load(path, 128);
+            int at; if (missed.TryGetValue(path, out at) && Environment.TickCount - at < 5000) return null; s = Load(path, 128); if (s == null) missed[path] = Environment.TickCount; else apps[path] = s; return s; // an icon that was not ready is asked for again
         }
         public static ImageSource Load(string path, int size)
         {

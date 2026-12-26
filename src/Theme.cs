@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -33,10 +34,14 @@ namespace Moonbar
         public bool Sheen, Blur = true, Neon, Retro, Mono, Magnify;
         public double Edge = 0.12;
 
-        public Color Accent { get { var a = Store.S.Accent; if (!string.IsNullOrEmpty(a)) try { return C.Hex(a); } catch { } return BaseAccent; } }
+        public Color Accent { get { if (OneInk) return Text; var a = Store.S.Accent; if (!string.IsNullOrEmpty(a)) try { return C.Hex(a); } catch { } return BaseAccent; } }
         public Color OnAccent { get { return C.On(Accent); } }
         /// Panels in these themes are made of Liquid Glass.
         public bool Liquid { get { return Sheen && Blur; } }
+        /// The same theme written in nothing but white or black.
+        bool OneInk;
+        public Theme Inked(bool dark) { Theme n; if (!inked.TryGetValue(Id + dark, out n)) { n = (Theme)MemberwiseClone(); n.Dark = dark; n.Text = dark ? C.Hex("#F5F5F7") : C.Hex("#1D1D1F"); n.Accent2 = n.Text; n.OneInk = true; inked[Id + dark] = n; } return n; }
+        static readonly Dictionary<string, Theme> inked = new Dictionary<string, Theme>();
         public Color OnDot { get { return Liquid && C.Lum(Accent) < .3 ? Colors.White : OnAccent; } }
         public Color Muted { get { return C.A(Text, Dark ? 0.62 : 0.66); } }
         public Color Soft { get { return C.A(Dark ? Colors.White : (Sheen ? Colors.White : Colors.Black), Dark ? 0.08 : (Sheen ? 0.42 : 0.05)); } }
@@ -61,11 +66,11 @@ namespace Moonbar
             new Theme { Id="glass-light", Name="Glass Light", Group="Glass", Pair="glass-dark", Blurb="The same islands in frosted white", Layout=BarLayout.Islands, Dark=false,
                 Tint=C.Hex("#FBF9FF"), TintAlpha=.74, Text=C.Hex("#1B1530"), BaseAccent=C.Hex("#7A4FE0"), Accent2=C.Hex("#E08A1E"), Sheen=true, Magnify=true },
             new Theme { Id="gate-day", Name="Golden Gate", Group="macOS", Pair="gate-night", Blurb="macOS 27 style: clear glass Dock and menu bar", Layout=BarLayout.Mac, Dark=false,
-                Tint=C.Hex("#FFFFFF"), TintAlpha=.50, Text=C.Hex("#1D1D1F"), BaseAccent=C.Hex("#0A7AFF"), Accent2=C.Hex("#FF9F0A"), Radius=26, Height=76, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.4 },
+                Tint=C.Hex("#FFFFFF"), TintAlpha=.50, Text=C.Hex("#1D1D1F"), BaseAccent=C.Hex("#0A7AFF"), Accent2=C.Hex("#FF9F0A"), Radius=26, Height=82, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.4 },
             new Theme { Id="gate-night", Name="Golden Gate Night", Group="macOS", Pair="gate-day", Blurb="The Dock and menu bar after dark", Layout=BarLayout.Mac,
-                Tint=C.Hex("#1C1C22"), TintAlpha=.42, Text=C.Hex("#F5F5F7"), BaseAccent=C.Hex("#0A84FF"), Accent2=C.Hex("#FFB340"), Radius=26, Height=76, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.2 },
+                Tint=C.Hex("#1C1C22"), TintAlpha=.42, Text=C.Hex("#F5F5F7"), BaseAccent=C.Hex("#0A84FF"), Accent2=C.Hex("#FFB340"), Radius=26, Height=82, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.2 },
             new Theme { Id="gate-sunset", Name="Golden Gate Sunset", Group="macOS", Pair="gate-day", Blurb="The Dock and menu bar in coral dusk", Layout=BarLayout.Mac,
-                Tint=C.Hex("#3A1420"), TintAlpha=.40, Text=C.Hex("#FFF3EC"), BaseAccent=C.Hex("#FF6A4D"), Accent2=C.Hex("#FFC857"), Radius=26, Height=76, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.24 },
+                Tint=C.Hex("#3A1420"), TintAlpha=.40, Text=C.Hex("#FFF3EC"), BaseAccent=C.Hex("#FF6A4D"), Accent2=C.Hex("#FFC857"), Radius=26, Height=82, Icon=48, Font=Mac, Sheen=true, Magnify=true, Edge=.24 },
             new Theme { Id="obsidian", Name="Obsidian", Blurb="True black, one bar, nothing extra", Layout=BarLayout.Bar,
                 Tint=C.Hex("#000000"), Text=C.Hex("#EDEDED"), BaseAccent=C.Hex("#E8E8E8"), Accent2=C.Hex("#8C8C8C"), Radius=12, Height=44, Blur=false, Mark=Mark.Line, Edge=.16 },
             new Theme { Id="paper", Name="Paper", Blurb="Warm white with ink-thin lines", Layout=BarLayout.Bar, Dark=false,

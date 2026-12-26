@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Seeam Ahmod. Released under the MIT License, see LICENSE.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -55,6 +56,8 @@ namespace Moonbar
         public bool PinsImported { get; set; }
         public int PinsFrom { get; set; }       // 3 = read from Windows' own list, Store apps included
         public List<Pin> Pins { get; set; }
+        public List<string> StartPins { get; set; }  // null until read from Windows' own Start
+        public string StartView { get; set; }
         public List<Todo> Todos { get; set; }
         public Original Original { get; set; }
 
