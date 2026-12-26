@@ -38,7 +38,16 @@ All 14 themes, left to right: Glass Dark, Glass Light, Golden Gate, Golden Gate 
 
 The app draws these pictures itself with sample content: `Moonbar.exe --demo <folder> <dark wallpaper> <light wallpaper>`.
 
-## Build and install
+## Download
+
+[**Download Moonbar.exe**](https://github.com/seeamahmod/moonbar/releases/latest/download/Moonbar.exe) for 64-bit Windows 11.
+
+1. Put it in a folder of its own that it can stay in, such as `D:\Moonbar`.
+2. Run it. It replaces the taskbar straight away and starts with Windows until you turn that off.
+
+The file isn't signed, so Windows may show a "Windows protected your PC" notice. If you prefer, build it yourself from the source below.
+
+## Build it yourself
 
 Windows already includes the compiler this uses.
 
