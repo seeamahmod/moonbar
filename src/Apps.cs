@@ -1,0 +1,265 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Moonbar
+{
+    public class AppItem
+    {
+        public string Key = "", Name = "", Exe = "", Aumid = ""; public Pin Pin; public ImageSource Icon;
+        public List<IntPtr> Wins = new List<IntPtr>(); public bool Active, Alert; public string Badge = ""; public ImageSource Overlay;
+        public bool Running { get { return Wins.Count > 0; } }
+    }
+    class WinInfo { public string Key, Exe, Aumid; }
+    public class StartApp { public string Name, Path; public ImageSource Icon; }
+
+    static class AppTracker
+    {
+        public static List<AppItem> Items = new List<AppItem>(); public static IntPtr Foreground; public static string ForegroundName = "Desktop";
+        static readonly Dictionary<IntPtr, WinInfo> cache = new Dictionary<IntPtr, WinInfo>(); static readonly HashSet<IntPtr> alerts = new HashSet<IntPtr>();
+        static readonly List<string> order = new List<string>(); static readonly Dictionary<string, string> names = new Dictionary<string, string>();
+        static N.WinEventProc hook; static DispatcherTimer debounce, slow; static uint me; static string sig = "";
+
+        public static void Start()
+        {
+            me = (uint)Process.GetCurrentProcess().Id;
+            debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) }; debounce.Tick += delegate { debounce.Stop(); Refresh(); };
+            slow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) }; slow.Tick += delegate { Refresh(); }; slow.Start();
+            hook = delegate(IntPtr hk, uint ev, IntPtr h, int obj, int child, uint t, uint tm)
+            {
+                if (obj != 0 && ev != 3) return;
+                if (ev == 3) { alerts.Remove(h); }
+                if (!debounce.IsEnabled) debounce.Start();
+            };
+            N.SetWinEventHook(3, 3, IntPtr.Zero, hook, 0, 0, 2); N.SetWinEventHook(0x16, 0x17, IntPtr.Zero, hook, 0, 0, 2); N.SetWinEventHook(0x8001, 0x8003, IntPtr.Zero, hook, 0, 0, 2);
+            if (Store.S.PinsFrom < 3) ImportPins();
+            Refresh();
+        }
+        public static void Flash(IntPtr h) { if (h != N.GetForegroundWindow()) { alerts.Add(h); Refresh(); } }
+
+        static bool IsAppWindow(IntPtr h)
+        {
+            if (!N.IsWindowVisible(h)) return false; int ex = N.GetWindowLong(h, -20);
+            if ((ex & 0x80) != 0 && (ex & 0x40000) == 0) return false;
+            if (N.GetWindow(h, 4) != IntPtr.Zero && (ex & 0x40000) == 0) return false;
+            int cl; if (N.DwmGetWindowAttribute(h, 14, out cl, 4) == 0 && cl != 0) return false;
+            var c = N.Class(h); if (c == "Progman" || c == "WorkerW" || c == "Windows.UI.Core.CoreWindow") return false;
+            return N.Title(h) != "";
+        }
+        static WinInfo Info(IntPtr h)
+        {
+            WinInfo i; if (cache.TryGetValue(h, out i)) return i;
+            uint pid; N.GetWindowThreadProcessId(h, out pid); var exe = N.ProcessPath(pid); string au = "", key;
+            if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) au = N.WindowAumid(h); else au = N.ProcessAumid(pid);
+            key = au != "" ? au.ToLowerInvariant() : exe.ToLowerInvariant(); if (key == "") key = "pid" + pid;
+            return cache[h] = new WinInfo { Key = key, Exe = exe, Aumid = au };
+        }
+        static bool Match(Pin p, WinInfo w)
+        {
+            if (!string.IsNullOrEmpty(p.Aumid) && string.Equals(p.Aumid, w.Aumid, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.IsNullOrEmpty(p.Exe) || w.Exe == "") return false;
+            if (string.Equals(p.Exe, w.Exe, StringComparison.OrdinalIgnoreCase)) return true;
+            // Updater-style shortcuts (Discord, Figma...) point at a folder above versioned copies of the exe.
+            return p.Exe.StartsWith("*") && w.Exe.StartsWith(Path.GetDirectoryName(p.Exe.Substring(1)), StringComparison.OrdinalIgnoreCase) && string.Equals(Path.GetFileName(p.Exe.Substring(1)), Path.GetFileName(w.Exe), StringComparison.OrdinalIgnoreCase);
+        }
+        static string NameOf(WinInfo w, IntPtr h)
+        {
+            string n; if (names.TryGetValue(w.Key, out n)) return n;
+            if (w.Aumid != "") { var s = StartMenu.Apps.FirstOrDefault(a => string.Equals(a.Path, w.Aumid, StringComparison.OrdinalIgnoreCase)); if (s != null) return names[w.Key] = s.Name; if (!StartMenu.Ready) return N.Title(h); }
+            try { n = FileVersionInfo.GetVersionInfo(w.Exe).FileDescription; } catch { }
+            if (string.IsNullOrWhiteSpace(n)) n = w.Exe != "" ? Path.GetFileNameWithoutExtension(w.Exe) : N.Title(h);
+            return names[w.Key] = n.Trim();
+        }
+
+        public static void Refresh()
+        {
+            var wins = new List<IntPtr>(); N.EnumWindows(delegate(IntPtr h, IntPtr l) { if (IsAppWindow(h)) { uint pid; N.GetWindowThreadProcessId(h, out pid); if (pid != me) wins.Add(h); } return true; }, IntPtr.Zero);
+            foreach (var k in cache.Keys.Where(k => !N.IsWindow(k)).ToList()) { cache.Remove(k); alerts.Remove(k); }
+            var fg = N.GetForegroundWindow(); uint fp; N.GetWindowThreadProcessId(fg, out fp); if (fp != me) Foreground = fg;
+            var items = new List<AppItem>();
+            foreach (var p in Store.S.Pins) items.Add(new AppItem { Key = "pin:" + p.Launch, Name = p.Name, Exe = p.Exe ?? "", Aumid = p.Aumid ?? "", Pin = p, Icon = Icons.App(p.Launch, false), Badge = Badges.Of(p.Aumid) });
+            var loose = new List<AppItem>();
+            foreach (var h in wins)
+            {
+                var w = Info(h); var it = items.FirstOrDefault(x => Match(x.Pin, w)) ?? loose.FirstOrDefault(x => x.Key == w.Key);
+                if (it == null) loose.Add(it = new AppItem { Key = w.Key, Name = NameOf(w, h), Exe = w.Exe, Aumid = w.Aumid, Icon = Icons.App(w.Aumid != "" ? "shell:AppsFolder\\" + w.Aumid : w.Exe, false) ?? Icons.App(w.Exe, false) });
+                it.Wins.Add(h); if (h == Foreground) it.Active = true; if (alerts.Contains(h)) it.Alert = true; if (it.Badge == "") it.Badge = Badges.Of(w.Aumid); if (it.Overlay == null && Store.S.Badges) it.Overlay = Tray.Overlay(h);
+            }
+            foreach (var l in loose) if (!order.Contains(l.Key)) order.Add(l.Key);
+            order.RemoveAll(k => loose.All(l => l.Key != k));
+            if (!Store.S.PinnedOnly) items.AddRange(loose.OrderBy(l => order.IndexOf(l.Key)));
+            foreach (var i in items) i.Wins.Sort((a, b) => a.ToInt64().CompareTo(b.ToInt64()));
+            if (Store.S.AppOrder.Count > 0) items = items.OrderBy(i => { int x = Store.S.AppOrder.IndexOf(i.Key); return x < 0 ? int.MaxValue : x; }).ToList();
+            if (Demo.On) items = Demo.Pick(items);
+            Items = items; var act = items.FirstOrDefault(i => i.Active); ForegroundName = act != null ? act.Name : "Desktop";
+            Borders.Update(wins);
+            var s = string.Join(";", items.Select(i => i.Key + i.Name + i.Wins.Count + i.Active + i.Alert + i.Badge + (i.Overlay == null ? 0 : i.Overlay.GetHashCode()) + (i.Icon != null) + (Theme.Cur.Retro && i.Wins.Count > 0 ? N.Title(i.Wins[0]) : "")).ToArray());
+            if (s != sig) { sig = s; App.AppsChanged(); }
+        }
+
+        public static void Activate(IntPtr h)
+        {
+            if (N.IsIconic(h)) N.ShowWindowAsync(h, 9);
+            if (!N.SetForegroundWindow(h)) { N.Keys(0xE8); N.SetForegroundWindow(h); }
+        }
+        public static void Close(IntPtr h) { N.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+        public static string LaunchPath(AppItem i) { return i.Pin != null ? i.Pin.Launch : i.Aumid != "" ? "shell:AppsFolder\\" + i.Aumid : i.Exe; }
+        public static bool Launch(string path, string args = "")
+        {
+            try
+            {
+                if (path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Process.Start("explorer.exe", path);
+                else
+                {
+                    var psi = new ProcessStartInfo(path, args) { UseShellExecute = true };
+                    if (File.Exists(path) && !path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) psi.WorkingDirectory = Path.GetDirectoryName(path);
+                    Process.Start(psi);
+                }
+                return true;
+            }
+            catch (Exception e) { Store.Log("launch " + path + ": " + e.Message); return false; }
+        }
+
+        public static void TogglePin(AppItem i)
+        {
+            if (i.Pin != null) Store.S.Pins.Remove(i.Pin);
+            else Store.S.Pins.Add(new Pin { Name = i.Name, Launch = LaunchPath(i), Exe = i.Aumid != "" ? "" : i.Exe, Aumid = i.Aumid });
+            int at = Store.S.AppOrder.IndexOf(i.Key); if (at >= 0) Store.S.AppOrder[at] = i.Pin == null ? "pin:" + Store.S.Pins.Last().Launch : (i.Wins.Count > 0 ? Info(i.Wins[0]).Key : i.Key);
+            Store.Save(); Refresh();
+        }
+        /// Puts the icons in this order, pinned or not, and remembers it.
+        public static void Arrange(List<string> keys)
+        {
+            Store.S.AppOrder = keys; Store.S.Pins = Store.S.Pins.OrderBy(p => { int x = keys.IndexOf("pin:" + p.Launch); return x < 0 ? int.MaxValue : x; }).ToList(); Store.Save(); Refresh(); App.AppsChanged();
+        }
+        public static Pin PinOf(StartApp a) { var exe = KnownExe(a.Path); return Store.S.Pins.FirstOrDefault(p => string.Equals(p.Aumid, a.Path, StringComparison.OrdinalIgnoreCase) || (exe != "" && string.Equals((p.Exe ?? "").TrimStart('*'), exe, StringComparison.OrdinalIgnoreCase)) || p.Name == a.Name); }
+        public static void PinApp(StartApp a)
+        {
+            if (Store.S.Pins.Any(p => p.Name == a.Name)) return;
+            Store.S.Pins.Add(new Pin { Name = a.Name, Launch = "shell:AppsFolder\\" + a.Path, Exe = File.Exists(a.Path) ? a.Path : KnownExe(a.Path), Aumid = a.Path }); Store.Save(); Refresh();
+        }
+        public static string KnownExe(string aumid)
+        {   // AppsFolder writes desktop apps as {known-folder-guid}\path
+            if (!aumid.StartsWith("{")) return ""; int e = aumid.IndexOf('}'); Guid g; if (e < 0 || !Guid.TryParse(aumid.Substring(0, e + 1), out g)) return "";
+            IntPtr p; if (SHGetKnownFolderPath(ref g, 0, IntPtr.Zero, out p) != 0) return ""; return DeviceTheme.Take(p) + aumid.Substring(e + 1);
+        }
+        [DllImport("shell32")] static extern int SHGetKnownFolderPath(ref Guid g, int f, IntPtr t, out IntPtr p);
+        public static void Move(AppItem i, int by)
+        {
+            var l = Items.Select(x => x.Key).ToList(); int a = l.IndexOf(i.Key), b = a + by; if (a < 0 || b < 0 || b >= l.Count) return;
+            l.RemoveAt(a); l.Insert(b, i.Key); Arrange(l);
+        }
+
+        /// Puts the bar's pins in line with the ones on the Windows taskbar, same order. Pins added in Moonbar stay, at the end.
+        public static void ImportPins()
+        {
+            try
+            {
+                var had = Store.S.Pins; var now = new List<Pin>(); dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                foreach (var w in WindowsPins())
+                {
+                    string name = w.Key, at = w.Value; bool link = at.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase); if (link ? !File.Exists(at) : !Installed(at)) continue; // Windows keeps the pins of apps that were removed
+                    var old = had.FirstOrDefault(p => link ? string.Equals(p.Launch, at, StringComparison.OrdinalIgnoreCase) : string.Equals(p.Aumid, at, StringComparison.OrdinalIgnoreCase));
+                    now.Add(old ?? (link ? FromLink(sh, at) : new Pin { Name = name, Launch = "shell:AppsFolder\\" + at, Exe = KnownExe(at), Aumid = at }));
+                }
+                now.AddRange(had.Where(p => !now.Contains(p) && (string.IsNullOrEmpty(p.Aumid) || Installed(p.Aumid))));
+                if (now.Count == 0) { var ex = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"); now.Add(new Pin { Name = "File Explorer", Launch = ex, Exe = ex, Aumid = "" }); }
+                Store.S.Pins = now;
+            }
+            catch (Exception e) { Store.Log(e); }
+            Store.S.PinsImported = true; Store.S.PinsFrom = 3; Store.Save();
+        }
+        static bool Installed(string aumid) { Guid iid = typeof(IShellItemImageFactory).GUID; IShellItemImageFactory f; if (N.SHCreateItemFromParsingName("shell:AppsFolder\\" + aumid, IntPtr.Zero, ref iid, out f) != 0) return false; Marshal.ReleaseComObject(f); return true; }
+        static Pin FromLink(dynamic sh, string f)
+        {
+            dynamic l = sh.CreateShortcut(f); string target = l.TargetPath, args = l.Arguments ?? "", exe = target ?? "", name = Path.GetFileNameWithoutExtension(f); int ps = args.IndexOf("--processStart", StringComparison.OrdinalIgnoreCase);
+            if (ps >= 0) exe = "*" + Path.Combine(Path.GetDirectoryName(target), args.Substring(ps + 14).Trim(' ', '"', '=').Split(' ')[0].Trim('"'));
+            else if (name == "Figma" || File.Exists(Path.Combine(Path.GetDirectoryName(target + "x") ?? "", "Update.exe"))) exe = "*" + target;
+            if (name == "File Explorer" && string.IsNullOrEmpty(target)) exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            return new Pin { Name = name, Launch = f, Exe = exe, Aumid = "" };
+        }
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHGetNameFromIDList(IntPtr p, uint kind, out IntPtr s);
+        static string IdName(IntPtr p, uint kind) { IntPtr s; return SHGetNameFromIDList(p, kind, out s) == 0 ? DeviceTheme.Take(s) : ""; }
+        /// Name and location of each Windows pin, in order: a shortcut file, or a Store app's id.
+        static List<KeyValuePair<string, string>> WindowsPins()
+        {
+            var l = new List<KeyValuePair<string, string>>(); byte[] b; using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband")) b = k == null ? null : k.GetValue("Favorites") as byte[];
+            for (int i = 0; b != null && i + 5 < b.Length && b[i] != 0xFF; ) // each entry: a zero byte, a length, then the shell's own item id
+            {
+                int n = BitConverter.ToInt32(b, i + 1); if (n <= 0 || i + 5 + n > b.Length) break; var p = Marshal.AllocHGlobal(n + 2); Marshal.Copy(b, i + 5, p, n); Marshal.WriteInt16(p, n, 0);
+                string name = IdName(p, 0), at = IdName(p, 0x80028000); Marshal.FreeHGlobal(p); if (name != "" && at != "") l.Add(new KeyValuePair<string, string>(name, at)); i += 5 + n;
+            }
+            if (l.Count > 0) return l; var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
+            if (Directory.Exists(dir)) foreach (var f in Directory.GetFiles(dir, "*.lnk").OrderBy(f => File.GetCreationTimeUtc(f))) l.Add(new KeyValuePair<string, string>(Path.GetFileNameWithoutExtension(f), f)); return l;
+        }
+    }
+
+    static class StartMenu
+    {
+        public static List<StartApp> Apps = new List<StartApp>(); public static bool Ready; static bool loading;
+        public static void Load()
+        {
+            if (loading) return; loading = true;
+            var t = new Thread(delegate()
+            {
+                var l = new List<StartApp>();
+                try
+                {
+                    dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")); dynamic items = sh.NameSpace("shell:AppsFolder").Items();
+                    foreach (dynamic i in items) { string n = i.Name, p = i.Path; if (!string.IsNullOrEmpty(n) && !p.StartsWith("http", StringComparison.OrdinalIgnoreCase) && n.IndexOf("uninstall", StringComparison.OrdinalIgnoreCase) < 0) l.Add(new StartApp { Name = n, Path = p }); }
+                }
+                catch (Exception e) { Store.Log(e); }
+                l = l.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+                if (Demo.On) l = Demo.Listed(l);
+                App.Ui(delegate { Apps = l; Ready = true; AppTracker.Refresh(); App.Changed(); });
+                foreach (var a in l) { var s = a; var ic = Icons.Load("shell:AppsFolder\\" + a.Path, 48); App.Ui(delegate { s.Icon = ic; }); }
+                App.Ui(delegate { loading = false; });
+            });
+            t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Start();
+        }
+    }
+
+    static class Icons
+    {
+        static readonly Dictionary<string, ImageSource> apps = new Dictionary<string, ImageSource>();
+        public static ImageSource App(string path, bool small)
+        {
+            ImageSource s; if (string.IsNullOrEmpty(path)) return null; if (apps.TryGetValue(path, out s)) return s;
+            return apps[path] = Load(path, 128);
+        }
+        public static ImageSource Load(string path, int size)
+        {
+            IntPtr hb = IntPtr.Zero;
+            try
+            {
+                if (path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+                {   // a shortcut's own icon carries an arrow; prefer its target
+                    dynamic l = ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"))).CreateShortcut(path); string t = l.TargetPath, ic = l.IconLocation ?? "";
+                    string icf = Environment.ExpandEnvironmentVariables(ic.Split(',')[0]);
+                    if (Path.GetFileName(path) == "File Explorer.lnk") path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                    else if (icf.EndsWith(".ico", StringComparison.OrdinalIgnoreCase) && File.Exists(icf)) { var ico = BitmapFrame.Create(new Uri(icf), BitmapCreateOptions.None, BitmapCacheOption.OnLoad); var best = ico.Decoder.Frames.OrderByDescending(f => f.PixelWidth).First(); best.Freeze(); return best; }
+                    else if (icf.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(icf)) path = icf;
+                    else if (!string.IsNullOrEmpty(t) && File.Exists(t)) path = t;
+                }
+                Guid iid = typeof(IShellItemImageFactory).GUID; IShellItemImageFactory f2;
+                if (N.SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out f2) != 0) return null;
+                int hr = f2.GetImage(new SIZE { cx = size, cy = size }, 4, out hb); Marshal.ReleaseComObject(f2); if (hr != 0) return null;
+                var bi = new BITMAPINFO { biSize = 40, biWidth = size, biHeight = -size, biPlanes = 1, biBitCount = 32 }; var px = new byte[size * size * 4];
+                IntPtr dc = N.GetDC(IntPtr.Zero); N.GetDIBits(dc, hb, 0, size, px, ref bi, 0); N.ReleaseDC(IntPtr.Zero, dc);
+                bool alpha = false; for (int i = 3; i < px.Length && !alpha; i += 4) alpha = px[i] != 0;
+                if (!alpha) for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+                var b = BitmapSource.Create(size, size, 96, 96, PixelFormats.Pbgra32, null, px, size * 4); b.Freeze(); return b;
+            }
+            catch (Exception) { return null; }
+            finally { if (hb != IntPtr.Zero) N.DeleteObject(hb); }
+        }
+    }
+}

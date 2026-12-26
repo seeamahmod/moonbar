@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Moonbar
+{
+    public class Backdrop { public BitmapSource Img; public RECT Area; public byte[] Near, Far; public int W, H; public double Step = 1; }
+
+    /// Supplies the blurred picture behind each piece of glass. The bar sits in space it reserves, so what is
+    /// behind it is always the wallpaper; panels photograph the screen at the moment they open.
+    static class Backdrops
+    {
+        const int Q = 4; // work at quarter size: the result is blurred anyway
+        static readonly Dictionary<string, Backdrop> cache = new Dictionary<string, Backdrop>(); static string sig = "";
+
+        public static Backdrop Wall(Mon m)
+        {
+            string k = m.Name + m.Rc.W + "x" + m.Rc.H + "/" + (int)Theme.Cur.BlurPx; Backdrop b;
+            if (cache.TryGetValue(k, out b)) return b;
+            try { b = Make(m); } catch (Exception e) { Store.Log(e); b = null; }
+            return cache[k] = b;
+        }
+        public static bool CheckChanged()
+        {
+            var s = Signature(); if (s == sig) return false; sig = s; cache.Clear(); return true;
+        }
+        static string Signature()
+        {
+            string s = Mon.Signature() + Demo.Wall;
+            DeviceTheme.Walls(delegate(IDesktopWallpaper w)
+            {
+                uint n, bg; int pos; w.GetMonitorDevicePathCount(out n); w.GetPosition(out pos); w.GetBackgroundColor(out bg); s += pos + "," + bg;
+                for (uint i = 0; i < n; i++) { IntPtr p; if (w.GetWallpaper(DeviceTheme.IdAt(w, i), out p) == 0) { var f = DeviceTheme.Take(p); s += "|" + f; if (f != "" && File.Exists(f)) s += File.GetLastWriteTimeUtc(f).Ticks; } }
+            });
+            return s;
+        }
+        /// The wallpaper as it appears on a monitor, unblurred and small, for theme previews.
+        public static BitmapSource Sharp(Mon m) { string k = "sharp" + m.Name; Backdrop b; if (!cache.TryGetValue(k, out b)) { try { b = new Backdrop { Img = Draw(m, Demo.On ? 1 : Q) }; } catch (Exception e) { Store.Log(e); } cache[k] = b; } return b == null ? null : b.Img; }
+        static Backdrop Make(Mon m) { return new Backdrop { Area = m.Rc, Img = Blur(Draw(m), Theme.Cur.BlurPx) }; }
+        static BitmapSource Draw(Mon m, int Q = Backdrops.Q)
+        {
+            string file = ""; int pos = 4; uint bg = 0; RECT span = m.Rc;
+            DeviceTheme.Walls(delegate(IDesktopWallpaper w)
+            {
+                uint n; w.GetMonitorDevicePathCount(out n); w.GetPosition(out pos); w.GetBackgroundColor(out bg);
+                for (uint i = 0; i < n; i++)
+                {
+                    var id = DeviceTheme.IdAt(w, i); RECT r; if (id == "" || w.GetMonitorRECT(id, out r) != 0) continue;
+                    span = new RECT(Math.Min(span.Left, r.Left), Math.Min(span.Top, r.Top), Math.Max(span.Right, r.Right), Math.Max(span.Bottom, r.Bottom));
+                    if (r.Left == m.Rc.Left && r.Top == m.Rc.Top) { IntPtr p; if (w.GetWallpaper(id, out p) == 0) file = DeviceTheme.Take(p); }
+                }
+            });
+            if (Demo.On) { file = Demo.Wall; pos = 4; bg = 0; span = m.Rc; }
+            int W = Math.Max(1, m.Rc.W / Q), H = Math.Max(1, m.Rc.H / Q);
+            var v = new DrawingVisual(); RenderOptions.SetBitmapScalingMode(v, BitmapScalingMode.HighQuality);
+            using (var dc = v.RenderOpen())
+            {
+                dc.DrawRectangle(C.B(Color.FromRgb((byte)bg, (byte)(bg >> 8), (byte)(bg >> 16))), null, new Rect(0, 0, W, H));
+                if (file != "" && File.Exists(file))
+                {
+                    var im = new BitmapImage(); im.BeginInit(); im.CacheOption = BitmapCacheOption.OnLoad; im.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                    using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        double iw, ih; var f = BitmapFrame.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); iw = f.PixelWidth; ih = f.PixelHeight; fs.Position = 0;
+                        im.StreamSource = fs; im.DecodePixelWidth = (int)Math.Max(1, Math.Min(iw, Math.Max(W * 2.0, H * 2.0 * iw / ih))); im.EndInit(); im.Freeze();
+                        double sw = W, sh = H, ox = 0, oy = 0, tw = W, th = H;
+                        if (pos == 5) { sw = span.W / (double)Q; sh = span.H / (double)Q; ox = (span.Left - m.Rc.Left) / (double)Q; oy = (span.Top - m.Rc.Top) / (double)Q; }
+                        if (pos == 0 || pos == 1) { tw = iw / Q; th = ih / Q; }
+                        else if (pos == 2) { tw = W; th = H; }
+                        else { double s = pos == 3 ? Math.Min(sw / iw, sh / ih) : Math.Max(sw / iw, sh / ih); tw = iw * s; th = ih * s; }
+                        if (pos == 1) for (double y = 0; y < H; y += th) for (double x = 0; x < W; x += tw) dc.DrawImage(im, new Rect(x, y, tw, th));
+                        else dc.DrawImage(im, new Rect(ox + (sw - tw) / 2, oy + (sh - th) / 2, tw, th));
+                    }
+                }
+            }
+            var rt = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32); rt.Render(v);
+            rt.Freeze(); return rt;
+        }
+        public static Backdrop Screen(Mon m)
+        {
+            try
+            {
+                int W = m.Rc.W / Q, H = m.Rc.H / Q; IntPtr s = N.GetDC(IntPtr.Zero), d = N.CreateCompatibleDC(s), b = N.CreateCompatibleBitmap(s, W, H), o = N.SelectObject(d, b);
+                N.SetStretchBltMode(d, 4); N.StretchBlt(d, 0, 0, W, H, s, m.Rc.Left, m.Rc.Top, m.Rc.W, m.Rc.H, 0x00CC0020); N.SelectObject(d, o);
+                var src = System.Windows.Interop.Imaging.CreateBitmapSourceFromHBitmap(b, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                N.DeleteObject(b); N.DeleteDC(d); N.ReleaseDC(IntPtr.Zero, s);
+                return new Backdrop { Area = m.Rc, Img = Blur(src, Theme.Cur.BlurPx + 14) };
+            }
+            catch (Exception e) { Store.Log(e); return Wall(m); }
+        }
+        /// What is on screen in the strip a panel is about to cover, once nearly sharp and once frosted.
+        public static Backdrop Pane(Mon m, int left, int width)
+        {
+            try
+            {
+                int l = Math.Max(m.Rc.Left, left - 40), r = Math.Min(m.Rc.Right, left + width + 40); var p = new Backdrop(); if (!App.Preview) { Grab(p, new RECT(l, m.Rc.Top, r, m.Rc.Bottom)); Frost(p, new byte[p.Near.Length]); return p; }
+                var all = Draw(m, 2); int x = (l - m.Rc.Left) / 2; var src = new CroppedBitmap(all, new Int32Rect(x, 0, Math.Min((r - l) / 2, all.PixelWidth - x), all.PixelHeight)); var f = new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0);
+                p.Area = new RECT(l, m.Rc.Top, r, m.Rc.Bottom); p.W = f.PixelWidth; p.H = f.PixelHeight; p.Step = (r - l) / (double)p.W; p.Near = new byte[p.W * p.H * 4]; f.CopyPixels(p.Near, p.W * 4, 0); Frost(p, new byte[p.Near.Length]); return p;
+            }
+            catch (Exception e) { Store.Log(e); return Wall(m); }
+        }
+        /// Reads part of the screen at half size into b, reusing its memory when the size is unchanged.
+        public static void Grab(Backdrop b, RECT a)
+        {
+            int W = Math.Max(2, a.W / 2), H = Math.Max(2, a.H / 2); if (b.Near == null || b.W != W || b.H != H) { b.W = W; b.H = H; b.Near = new byte[W * H * 4]; b.Far = null; } b.Area = a; b.Step = a.W / (double)W;
+            IntPtr s = N.GetDC(IntPtr.Zero), d = N.CreateCompatibleDC(s), p = N.CreateCompatibleBitmap(s, W, H), o = N.SelectObject(d, p);
+            try { N.SetStretchBltMode(d, 4); N.StretchBlt(d, 0, 0, W, H, s, a.Left, a.Top, a.W, a.H, 0x00CC0020); N.SelectObject(d, o); var i = new BITMAPINFO { biSize = 40, biWidth = W, biHeight = -H, biPlanes = 1, biBitCount = 32 }; N.GetDIBits(d, p, 0, H, b.Near, ref i, 0); }
+            finally { N.DeleteObject(p); N.DeleteDC(d); N.ReleaseDC(IntPtr.Zero, s); }
+        }
+        public static void Frost(Backdrop b, byte[] spare)
+        {
+            if (b.Far == null) b.Far = new byte[b.Near.Length]; Buffer.BlockCopy(b.Near, 0, b.Far, 0, b.Near.Length); Soften(b.Near, spare, b.W, b.H, 1); Soften(b.Far, spare, b.W, b.H, 4 + (int)(8 * Store.S.Glass));
+        }
+        static void Soften(byte[] a, byte[] t, int w, int h, int r) { for (int i = 0; i < 3; i++) { Box(a, t, w, h, r, 4, w * 4); Box(t, a, h, w, r, w * 4, 4); } }
+        static BitmapSource Blur(BitmapSource src, double radius)
+        {
+            var f = new FormatConvertedBitmap(src, PixelFormats.Bgr32, null, 0); int w = f.PixelWidth, h = f.PixelHeight; var a = new byte[w * h * 4]; f.CopyPixels(a, w * 4, 0);
+            var t = new byte[a.Length]; int r = Math.Max(1, (int)Math.Round(radius / Q / 1.7));
+            for (int i = 0; i < 3; i++) { Box(a, t, w, h, r, 4, w * 4); Box(t, a, h, w, r, w * 4, 4); }
+            for (int i = 0; i < a.Length; i += 4)
+            {   // glass looks livelier with a little extra saturation
+                double l = a[i] * .11 + a[i + 1] * .59 + a[i + 2] * .3;
+                for (int c = 0; c < 3; c++) { double x = l + (a[i + c] - l) * 1.25; a[i + c] = (byte)(x < 0 ? 0 : x > 255 ? 255 : x); }
+                a[i + 3] = 255;
+            }
+            var b = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, a, w * 4); b.Freeze(); return b;
+        }
+        static void Box(byte[] s, byte[] d, int n, int lines, int r, int step, int line)
+        {
+            int div = r * 2 + 1;
+            for (int y = 0; y < lines; y++)
+                for (int c = 0; c < 3; c++)
+                {
+                    int b = y * line + c, sum = 0;
+                    for (int i = -r; i <= r; i++) sum += s[b + Math.Max(0, Math.Min(n - 1, i)) * step];
+                    for (int x = 0; x < n; x++) { d[b + x * step] = (byte)(sum / div); sum += s[b + Math.Min(n - 1, x + r + 1) * step] - s[b + Math.Max(0, x - r) * step]; }
+                }
+        }
+    }
+
+    public class GlassPanel : FrameworkElement
+    {
+        public Theme T; public double Radius; public Backdrop Back; public double Shadow = 10; public bool Flat, TopEdge, Sunken, Panel, Lit; Rect last; public TranslateTransform Slide; // the panel's opening movement, left out when working out where the glass will rest
+        public GlassPanel(Theme t, Backdrop b) { T = t; Back = b; Radius = t.Radius; LayoutUpdated += delegate { if (Back != null && ActualWidth > 0 && PresentationSource.FromVisual(this) != null) { var r = Px(); if (Math.Abs(r.X - last.X) > 1 || Math.Abs(r.Y - last.Y) > 1) { last = r; InvalidateVisual(); } } }; }
+        Rect Px() { try { var a = PointToScreen(new Point(0, 0)); var b = PointToScreen(new Point(ActualWidth, ActualHeight)); if (App.Preview) { a.Y -= App.Away; b.Y -= App.Away; } if (Slide != null) { var v = Zoom() * new Vector(Slide.X, Slide.Y); a -= v; b -= v; } return new Rect(a, b); } catch { return last; } }
+        // live glass: pictures made by Live while the panel is open
+        BitmapSource ready; Rect readyAt; public readonly Liquid.Feel Feel = new Liquid.Feel(); public Liquid.Lens Lens; public Rect At { get { return last; } }
+        public void Take(BitmapSource pic, Rect at, Backdrop b) { ready = pic; readyAt = at; Back = b; InvalidateVisual(); }
+        double Zoom() { var s = PresentationSource.FromVisual(this); return s == null ? 1 : s.CompositionTarget.TransformToDevice.M11; }
+        Brush Behind(Rect r, double dy)
+        {
+            if (Back == null || Back.Img == null || r.Width < 1) return null; var A = Back.Area;
+            return new ImageBrush(Back.Img) { Stretch = Stretch.Fill, TileMode = TileMode.None, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, Viewbox = new Rect((r.X - A.Left) / A.W, (r.Y + dy - A.Top) / A.H, r.Width / A.W, r.Height / A.H) };
+        }
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight; if (w < 2 || h < 2) return; var r = new Rect(0, 0, w, h); double q = Math.Min(Radius, h / 2);
+            if (T.Retro)
+            {
+                dc.DrawRectangle(C.B(T.Tint), null, r); Bevel(dc, r, Sunken); return;
+            }
+            if (Shadow > 0 && !Flat)
+                for (int i = 1; i <= 7; i++) { double e = Shadow * i / 7; dc.DrawRoundedRectangle(C.B(C.A(Colors.Black, (T.Dark ? .055 : .026) * (1.15 - i / 7.0))), null, new Rect(-e, -e * .55, w + e * 2, h + e * 1.7), q + e, q + e); }
+            if (T.Neon) for (int i = 4; i > 0; i--) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(T.Accent, .09)), i * 3.2), r, q, q);
+            last = Px();
+            if (Back != null && Back.Near != null)
+            {
+                var pane = ready != null && readyAt == last ? ready : Liquid.Make(Back, last, last.Width / w, Radius, T, Lit, Feel, ref Lens, false); if (pane == null) return;
+                if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); dc.DrawImage(pane, r); return;
+            }
+            if (T.Blur)
+            {
+                var b = Behind(last, 0);
+                dc.DrawRoundedRectangle(b ?? C.B(C.Mix(T.Tint, T.Accent, .12)), null, r, q, q);
+                dc.DrawRoundedRectangle(C.B(C.A(T.Tint, Panel ? T.Alpha + (1 - T.Alpha) * (T.Dark ? .38 : .55) : T.Alpha)), null, r, q, q);
+            }
+            else dc.DrawRoundedRectangle(C.B(T.Tint), null, r, q, q);
+            var hair = new Rect(.5, .5, w - 1, h - 1); double hq = Math.Max(0, q - .5);
+            if (T.Sheen)
+            {
+                double k = 1 - Store.S.Glass * .55, m = T.Dark ? 1 : 2.2;
+                var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                double band = Math.Min(.5, 26 / h);
+                g.GradientStops.Add(new GradientStop(C.A(Colors.White, .13 * k * m), 0)); g.GradientStops.Add(new GradientStop(C.A(Colors.White, .02 * m), band)); g.GradientStops.Add(new GradientStop(C.A(Colors.White, 0), .8)); g.GradientStops.Add(new GradientStop(C.A(Colors.White, .05 * k * m), 1));
+                dc.DrawRoundedRectangle(g, null, r, q, q);
+                // the rim bends what is behind it: draw the backdrop again, displaced, in a thin band
+                var lens = T.Blur ? Behind(last, -26) : null;
+                if (lens != null && !TopEdge) { lens.Opacity = .5 * k; dc.DrawRoundedRectangle(null, new Pen(lens, 2.4), new Rect(1.4, 1.4, w - 2.8, h - 2.8), Math.Max(0, q - 1.4), Math.Max(0, q - 1.4)); }
+                var e = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) }; double s = T.Edge * (T.Dark ? 2.1 : 1.6);
+                e.GradientStops.Add(new GradientStop(C.A(Colors.White, s * 1.3), 0)); e.GradientStops.Add(new GradientStop(C.A(Colors.White, s * .4), .45)); e.GradientStops.Add(new GradientStop(C.A(Colors.White, s), 1));
+                if (!TopEdge) { if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); dc.DrawRoundedRectangle(null, new Pen(e, 1), hair, hq, hq); }
+            }
+            else if (T.Neon) dc.DrawRoundedRectangle(null, new Pen(new LinearGradientBrush(T.Accent, T.Accent2, 0), 1.5), hair, hq, hq);
+            else if (Flat) dc.DrawRectangle(C.B(C.A(T.Mono ? T.Accent : T.Dark ? Colors.White : Colors.Black, T.Edge)), null, new Rect(0, 0, w, 1));
+            else dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(T.Mono ? T.Accent : T.Dark ? Colors.White : Colors.Black, T.Edge)), 1), hair, hq, hq);
+        }
+        public static void Bevel(DrawingContext dc, Rect r, bool sunken)
+        {
+            Brush lt = Brushes.White, dk = C.B(C.Hex("#808080")), bk = Brushes.Black; if (sunken) { var x = lt; lt = dk; dk = x; bk = x; }
+            dc.DrawRectangle(lt, null, new Rect(r.X, r.Y, r.Width, 1)); dc.DrawRectangle(lt, null, new Rect(r.X, r.Y, 1, r.Height));
+            if (!sunken) { dc.DrawRectangle(dk, null, new Rect(r.X + 1, r.Bottom - 2, r.Width - 2, 1)); dc.DrawRectangle(dk, null, new Rect(r.Right - 2, r.Y + 1, 1, r.Height - 2)); }
+            dc.DrawRectangle(bk, null, new Rect(r.X, r.Bottom - 1, r.Width, 1)); dc.DrawRectangle(bk, null, new Rect(r.Right - 1, r.Y, 1, r.Height));
+        }
+    }
+}
