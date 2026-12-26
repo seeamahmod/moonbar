@@ -14,7 +14,7 @@ namespace Moonbar
     static class Live
     {
         class Job { public GlassPanel P; public Rect At; public double Scale, Radius; public bool Lit; public Theme T; public BitmapSource Pic; }
-        static N.HookProc proc; static IntPtr hook, shown; static volatile bool paused; public static int Frames, Looks; public static double Busy, Waits; public static string Took = "";
+        static N.HookProc proc; static IntPtr hook, shown; static volatile bool paused; public static bool Ready { get { return !paused; } } public static int Frames, Looks; public static double Busy, Waits; public static string Took = "";
 
         public static void Hide(Flyout f, IntPtr h)
         {
@@ -65,8 +65,9 @@ namespace Moonbar
                 if (seen != null && now == shape && seen.Length == s.Near.Length && was.Left == area.Left && was.Top == area.Top && Same(seen, s.Near) && jobs.All(j => j.P.Feel.Settled)) { Busy += clock.Elapsed.TotalMilliseconds; Thread.Sleep(50); continue; }
                 shape = now; was = area; if (seen == null || seen.Length != s.Near.Length) { seen = new byte[s.Near.Length]; spare = new byte[s.Near.Length]; } Buffer.BlockCopy(s.Near, 0, seen, 0, seen.Length);
                 Backdrops.Frost(s, spare); foreach (var j in jobs) j.Pic = Liquid.Make(s, j.At, j.Scale, j.Radius, j.T, j.Lit, j.P.Feel, ref j.P.Lens, true);
-                done = jobs; from = s; turn = (turn + 1) % 3; Frames++; Busy += clock.Elapsed.TotalMilliseconds; Thread.Sleep((int)Math.Max(4, 33 - clock.Elapsed.TotalMilliseconds));
+                done = jobs; from = s; turn = (turn + 1) % 3; Frames++; Busy += clock.Elapsed.TotalMilliseconds; bool forming = jobs.Any(j => j.P.Feel.Form < 1); Thread.Sleep((int)Math.Max(forming ? 1 : 4, (forming ? 16 : 33) - clock.Elapsed.TotalMilliseconds));
             }
+            if (!f.Gone) f.Dispatcher.Invoke(new Action(delegate { foreach (var p in f.Panes) p.Settle(); })); // held still for a screenshot: leave it fully formed
         }
         [DllImport("msvcrt", CallingConvention = CallingConvention.Cdecl)] static extern int memcmp(byte[] a, byte[] b, UIntPtr n);
         static bool Same(byte[] a, byte[] b) { return memcmp(a, b, (UIntPtr)a.Length) == 0; }

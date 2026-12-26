@@ -81,7 +81,7 @@ namespace Moonbar
 
     class BarWindow : Window
     {
-        public readonly Mon Mon; public readonly bool Menu; public Theme T; IntPtr hwnd; AppBar space; readonly List<Action> ups = new List<Action>(); Backdrop back; readonly Dictionary<string, AppButton> apps = new Dictionary<string, AppButton>();
+        public readonly Mon Mon; public readonly bool Menu; public Theme T; IntPtr hwnd; AppBar space; readonly List<Action> ups = new List<Action>(); Backdrop back; readonly List<Glow> glows = new List<Glow>(); readonly Dictionary<string, AppButton> apps = new Dictionary<string, AppButton>();
         StackPanel strip; FrameworkElement zone; readonly List<AppButton> ends = new List<AppButton>(); bool ticking; double mouseX = double.NaN; public bool Hidden_; public StackPanel TrayRow; public FrameworkElement Arrow; public IEnumerable<FrameworkElement> TrayIconRow { get { return TrayRow == null ? new FrameworkElement[0] : TrayRow.Children.OfType<FrameworkElement>().Where(x => x != Arrow).ToArray(); } } readonly Dictionary<string, FrameworkElement> anchors = new Dictionary<string, FrameworkElement>();
         public bool Top_ { get { return Menu || (Store.S.Top && T.Layout != BarLayout.Mac); } }
         /// The Mac menu bar never gets smaller than on a Mac: 13 point text, 30 high.
@@ -99,7 +99,7 @@ namespace Moonbar
                 HwndSource.FromHwnd(hwnd).AddHook(delegate(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool done) { if (msg == AppBar.Msg && (int)w == 1) Dispatcher.BeginInvoke(new Action(delegate { var now = Mon.All().FirstOrDefault(x => x.Name == Mon.Name); if (now != null) Keep(now); })); if (msg == 0x21) { done = true; return (IntPtr)3; } return IntPtr.Zero; });
                 Place(); Build();
             };
-            MouseRightButtonUp += delegate { Panels.BarMenu(this); };
+            MouseRightButtonUp += delegate { Panels.BarMenu(this); }; Glow.Follow(this, glows);
         }
         public void Place()
         {
@@ -115,7 +115,7 @@ namespace Moonbar
 
         public void Build()
         {
-            T = Theme.Cur; ups.Clear(); apps.Clear(); anchors.Clear(); ends.Clear(); TrayRow = null; Arrow = null; strip = null; zone = null; back = T.Blur ? Backdrops.Wall(Mon) : null; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+            T = Theme.Cur; ups.Clear(); apps.Clear(); anchors.Clear(); ends.Clear(); TrayRow = null; Arrow = null; strip = null; zone = null; glows.Clear(); back = T.Liquid && !Menu ? Backdrops.Edge(Mon, Top_) : T.Blur ? Backdrops.Wall(Mon) : null; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
             var root = new Grid(); FrameworkElement body;
             if (Menu) body = MenuBar();
             else switch (T.Layout)
@@ -147,9 +147,10 @@ namespace Moonbar
         }
 
         // ---- pieces -------------------------------------------------------
+        void Light_(Grid g) { if (!T.Liquid) return; var l = new Glow(T, T.Radius) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom }; glows.Add(l); g.Children.Add(l); }
         Grid Pill(params UIElement[] kids)
         {
-            var g = new Grid { Height = T.Height, Margin = new Thickness(T.Gap / 2, 0, T.Gap / 2, 0), VerticalAlignment = VerticalAlignment.Bottom }; g.Children.Add(new GlassPanel(T, back) { Shadow = 7 }); var r = U.Row(kids); r.Margin = new Thickness(5, 0, 5, 0); r.VerticalAlignment = VerticalAlignment.Stretch; g.Children.Add(r); return g;
+            var g = new Grid { Height = T.Height, Margin = new Thickness(T.Gap / 2, 0, T.Gap / 2, 0), VerticalAlignment = VerticalAlignment.Bottom }; g.Children.Add(new GlassPanel(T, back) { Shadow = 7, Own = true }); Light_(g); var r = U.Row(kids); r.Margin = new Thickness(5, 0, 5, 0); r.VerticalAlignment = VerticalAlignment.Stretch; g.Children.Add(r); return g;
         }
         Tap Chip(string id, UIElement c, string tip, Action click)
         {
@@ -313,7 +314,7 @@ namespace Moonbar
         }
         FrameworkElement Dock()
         {
-            var g = new Grid(); g.Children.Add(new GlassPanel(T, back) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom, Shadow = 9 });
+            var g = new Grid(); g.Children.Add(new GlassPanel(T, back) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom, Shadow = 10, Own = true, Pictures = true }); Light_(g);
             var bin = new AppButton(this, T, new AppItem { Key = "bin", Name = "Recycle Bin", Icon = Icons.App("shell:RecycleBinFolder", false), Pin = new Pin { Name = "Recycle Bin", Launch = "shell:RecycleBinFolder" } }); ends.Add(bin);
             var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Bottom }; if (Store.S.ShowStart) r.Children.Add(StartButton()); if (Store.S.ShowSearch) r.Children.Add(SearchButton()); if (Store.S.Shows("apps")) r.Children.Add(Apps()); r.Children.Add(Divider()); r.Children.Add(bin); g.Children.Add(Swell(r)); return g;
         }

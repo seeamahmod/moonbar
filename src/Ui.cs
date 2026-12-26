@@ -112,11 +112,12 @@ namespace Moonbar
     public class Slide : FrameworkElement
     {
         public Theme T; public double Value; public string Icon; public Action<double> Changed; public bool Thin, Glass; public bool Dragging;
+        static readonly DependencyProperty HeldProperty = DependencyProperty.Register("Held", typeof(double), typeof(Slide), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
         public Slide(Theme t, string icon, double v, Action<double> f) { T = t; Icon = icon; Value = v; Changed = f; Height = 32; Focusable = true; FocusVisualStyle = null; Cursor = Cursors.Hand; AutomationProperties.SetName(this, icon.StartsWith("vol") ? "Volume" : icon == "sun" ? "Brightness" : "Position"); }
         void At(MouseEventArgs e) { double pad = Thin ? 0 : Glass ? 13 : Height / 2; Value = Math.Max(0, Math.Min(1, (e.GetPosition(this).X - pad) / Math.Max(1, ActualWidth - pad * 2))); InvalidateVisual(); if (!Thin) Changed(Value); }
-        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { CaptureMouse(); Dragging = true; At(e); }
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { CaptureMouse(); Dragging = true; At(e); if (Glass) U.Anim(this, HeldProperty, 1, 160); }
         protected override void OnMouseMove(MouseEventArgs e) { if (Dragging) At(e); }
-        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { if (!Dragging) return; Dragging = false; ReleaseMouseCapture(); if (Thin) Changed(Value); }
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { if (!Dragging) return; Dragging = false; ReleaseMouseCapture(); if (Glass) U.Anim(this, HeldProperty, 0, 260); if (Thin) Changed(Value); }
         protected override void OnMouseWheel(MouseWheelEventArgs e) { if (!Thin) { Step(e.Delta > 0 ? .02 : -.02); e.Handled = true; } }
         protected override void OnKeyDown(KeyEventArgs e) { if (e.Key == Key.Left || e.Key == Key.Down) { Step(-.02); e.Handled = true; } if (e.Key == Key.Right || e.Key == Key.Up) { Step(.02); e.Handled = true; } }
         void Step(double d) { Value = Math.Max(0, Math.Min(1, Value + d)); InvalidateVisual(); Changed(Value); }
@@ -129,7 +130,13 @@ namespace Moonbar
             if (Glass)
             {
                 double y = h / 2 - 3, x = 13 + (w - 26) * Value; dc.DrawRoundedRectangle(C.B(C.A(T.Text, .24)), null, new Rect(0, y, w, 6), 3, 3); dc.DrawRoundedRectangle(C.B(T.Dark ? C.A(Colors.White, .95) : T.Accent), null, new Rect(0, y, x, 6), 3, 3);
-                for (int i = 3; i > 0; i--) dc.DrawRoundedRectangle(C.B(C.A(Colors.Black, .09)), null, new Rect(x - 13 - i * .7, h / 2 - 8.4 - i * .4, 26 + i * 1.4, 17 + i * 1.4), 9, 9); dc.DrawRoundedRectangle(Brushes.White, IsKeyboardFocused ? new Pen(C.B(T.Accent), 2) : null, new Rect(x - 13, h / 2 - 8.5, 26, 17), 8.5, 8.5); return;
+                // held, the knob lifts into clear glass and shows the track underneath, larger
+                double k = (double)GetValue(HeldProperty), kw = 26 + 12 * k, kh = 17 + 9 * k; var knob = new Rect(x - kw / 2, h / 2 - kh / 2, kw, kh); double kq = kh / 2;
+                for (int i = 3; i > 0; i--) dc.DrawRoundedRectangle(C.B(C.A(Colors.Black, .09)), null, new Rect(knob.X - i * .7, knob.Y + .1 - i * .4, kw + i * 1.4, kh + i * 1.4), kq + .5, kq + .5);
+                if (k > 0) { dc.PushClip(new RectangleGeometry(knob, kq, kq)); dc.DrawRectangle(C.B(C.Mix(T.Tint, Colors.White, T.Dark ? .22 : .5)), null, knob); dc.DrawRectangle(C.B(C.A(T.Text, .24)), null, new Rect(knob.X, h / 2 - 5, kw, 10)); dc.DrawRectangle(C.B(T.Dark ? C.A(Colors.White, .95) : T.Accent), null, new Rect(knob.X, h / 2 - 5, kw * Value, 10)); dc.Pop(); }
+                dc.DrawRoundedRectangle(C.B(C.A(Colors.White, 1 - .84 * k)), IsKeyboardFocused && k < .5 ? new Pen(C.B(T.Accent), 2) : null, knob, kq, kq);
+                if (k > 0) { var e = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(.6, 1) }; e.GradientStops.Add(new GradientStop(C.A(Colors.White, .95 * k), 0)); e.GradientStops.Add(new GradientStop(C.A(Colors.White, .25 * k), .5)); e.GradientStops.Add(new GradientStop(C.A(Colors.White, .8 * k), 1)); dc.DrawRoundedRectangle(null, new Pen(e, 1.2), new Rect(knob.X + .6, knob.Y + .6, kw - 1.2, kh - 1.2), kq - .6, kq - .6); }
+                return;
             }
             double q = Math.Min(h / 2, T.Radius < 8 ? T.Radius : 99); dc.DrawRoundedRectangle(C.B(T.Hover), IsKeyboardFocused ? new Pen(C.B(T.Accent), 2) : null, new Rect(0, 0, w, h), q, q);
             dc.DrawRoundedRectangle(C.B(T.Accent), null, new Rect(0, 0, h + (w - h) * Value, h), q, q);
@@ -202,7 +209,16 @@ namespace Moonbar
             var x = (TextBox)XamlReader.Parse("<TextBox xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'><TextBox.Template><ControlTemplate TargetType='TextBox'><Grid><TextBlock x:Name='h' Text='{TemplateBinding Tag}' Opacity='.6' IsHitTestVisible='False' VerticalAlignment='Center' Margin='2,0,0,0' Visibility='Collapsed'/><ScrollViewer x:Name='PART_ContentHost' VerticalAlignment='Center'/></Grid><ControlTemplate.Triggers><Trigger Property='Text' Value=''><Setter TargetName='h' Property='Visibility' Value='Visible'/></Trigger></ControlTemplate.Triggers></ControlTemplate></TextBox.Template></TextBox>");
             x.Tag = hint; x.FontSize = size; x.FontFamily = t.Face; x.Foreground = C.B(t.Text); x.CaretBrush = C.B(t.Accent); x.SelectionBrush = C.B(t.Accent); x.Background = Brushes.Transparent; x.FocusVisualStyle = null; AutomationProperties.SetName(x, hint); return x;
         }
-        public static Border Card(Theme t, UIElement c, double pad = 12) { return new Border { Background = C.B(t.Soft), CornerRadius = new CornerRadius(Math.Min(14, t.Radius)), Padding = new Thickness(pad), Child = c, BorderThickness = new Thickness(t.Radius < 8 ? 1 : 0), BorderBrush = C.B(t.Line) }; }
+        public static Border Card(Theme t, UIElement c, double pad = 12) { return new Border { Background = C.B(t.Soft), CornerRadius = new CornerRadius(Math.Min(t.Liquid ? 10 : 14, t.Radius)), Padding = new Thickness(pad), Child = c, BorderThickness = new Thickness(t.Radius < 8 ? 1 : 0), BorderBrush = C.B(t.Line) }; }
+        /// Content dissolves as it scrolls under what is above and below, instead of being cut off.
+        public static void SoftEdges(ScrollViewer v)
+        {
+            v.ScrollChanged += delegate
+            {
+                double h = v.ViewportHeight, up = Math.Min(1, v.VerticalOffset / 24), down = Math.Min(1, Math.Max(0, v.ScrollableHeight - v.VerticalOffset) / 24); if (h < 60 || up + down < .02) { v.OpacityMask = null; return; }
+                var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) }; g.GradientStops.Add(new GradientStop(C.A(Colors.Black, 1 - up), 0)); g.GradientStops.Add(new GradientStop(Colors.Black, 26 / h)); g.GradientStops.Add(new GradientStop(Colors.Black, 1 - 26 / h)); g.GradientStops.Add(new GradientStop(C.A(Colors.Black, 1 - down), 1)); v.OpacityMask = g;
+            };
+        }
         public static string Time(DateTime d) { return d.ToString(Store.S.Hour24 ? "HH:mm" : "h:mm tt", CultureInfo.InvariantCulture); }
         public static ResourceDictionary ScrollStyle()
         {

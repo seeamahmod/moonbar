@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -30,7 +31,7 @@ namespace Moonbar
         }
         static string Signature()
         {
-            string s = Mon.Signature() + Demo.Wall;
+            string s = Mon.Signature() + Demo.Wall + Access.Read();
             DeviceTheme.Walls(delegate(IDesktopWallpaper w)
             {
                 uint n, bg; int pos; w.GetMonitorDevicePathCount(out n); w.GetPosition(out pos); w.GetBackgroundColor(out bg); s += pos + "," + bg;
@@ -40,7 +41,31 @@ namespace Moonbar
         }
         /// The wallpaper as it appears on a monitor, unblurred and small, for theme previews.
         public static BitmapSource Sharp(Mon m) { string k = "sharp" + m.Name; Backdrop b; if (!cache.TryGetValue(k, out b)) { try { b = new Backdrop { Img = Draw(m, Demo.On ? 1 : Q) }; } catch (Exception e) { Store.Log(e); } cache[k] = b; } return b == null ? null : b.Img; }
+        /// The wallpaper along one edge of a monitor, once nearly sharp and once frosted: what the Dock and islands are looking through.
+        public static Backdrop Edge(Mon m, bool top)
+        {
+            string k = "edge" + (int)(Store.S.Glass * 100) + m.Name + m.Rc.W + "x" + m.Rc.H; Backdrop b; if (cache.TryGetValue(k + top, out b)) return b;
+            try
+            {
+                var all = new FormatConvertedBitmap(Draw(m, 2), PixelFormats.Bgr32, null, 0); int tall = Math.Min(all.PixelHeight, (int)(130 * m.Dpi)); double step = m.Rc.W / (double)all.PixelWidth;
+                foreach (var up in new[] { top })
+                {
+                    int y = up ? 0 : all.PixelHeight - tall; var p = new Backdrop { W = all.PixelWidth, H = tall, Step = step, Near = new byte[all.PixelWidth * tall * 4] }; int t0 = up ? m.Rc.Top : m.Rc.Bottom - (int)(tall * step); p.Area = new RECT(m.Rc.Left, t0, m.Rc.Right, t0 + (int)(tall * step));
+                    all.CopyPixels(new Int32Rect(0, y, p.W, tall), p.Near, p.W * 4, 0); Frost(p, new byte[p.Near.Length]); cache[k + up] = p;
+                }
+                return cache[k + top];
+            }
+            catch (Exception e) { Store.Log(e); return Wall(m); }
+        }
         static Backdrop Make(Mon m) { return new Backdrop { Area = m.Rc, Img = Blur(Draw(m), Theme.Cur.BlurPx) }; }
+        static BitmapImage picture; static string pictureOf = ""; static double pictureFor; static System.Windows.Threading.DispatcherTimer forget;
+        /// Reading a large wallpaper is the slowest part of drawing the bars, so one reading serves every bar and screen drawn in the next moments.
+        static BitmapImage Decode(Stream fs, string file, double iw, double want)
+        {
+            string k = file + File.GetLastWriteTimeUtc(file).Ticks; want = Math.Max(1, Math.Min(iw, want)); if (picture != null && pictureOf == k && pictureFor >= want - 1) return picture;
+            var im = new BitmapImage(); im.BeginInit(); im.CacheOption = BitmapCacheOption.OnLoad; im.CreateOptions = BitmapCreateOptions.IgnoreColorProfile; im.StreamSource = fs; im.DecodePixelWidth = (int)want; im.EndInit(); im.Freeze(); picture = im; pictureOf = k; pictureFor = want;
+            if (forget == null) { forget = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) }; forget.Tick += delegate { forget.Stop(); picture = null; }; } forget.Stop(); forget.Start(); return im;
+        }
         static BitmapSource Draw(Mon m, int Q = Backdrops.Q)
         {
             string file = ""; int pos = 4; uint bg = 0; RECT span = m.Rc;
@@ -62,11 +87,9 @@ namespace Moonbar
                 dc.DrawRectangle(C.B(Color.FromRgb((byte)bg, (byte)(bg >> 8), (byte)(bg >> 16))), null, new Rect(0, 0, W, H));
                 if (file != "" && File.Exists(file))
                 {
-                    var im = new BitmapImage(); im.BeginInit(); im.CacheOption = BitmapCacheOption.OnLoad; im.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                    using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    BitmapImage im = null; using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     {
-                        double iw, ih; var f = BitmapFrame.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); iw = f.PixelWidth; ih = f.PixelHeight; fs.Position = 0;
-                        im.StreamSource = fs; im.DecodePixelWidth = (int)Math.Max(1, Math.Min(iw, Math.Max(W * 2.0, H * 2.0 * iw / ih))); im.EndInit(); im.Freeze();
+                        double iw, ih; var f = BitmapFrame.Create(fs, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None); iw = f.PixelWidth; ih = f.PixelHeight; fs.Position = 0; im = Decode(fs, file, iw, Math.Max(Math.Max(W * 2.0, H * 2.0 * iw / ih), Mon.All().Max(z => Math.Max(z.Rc.W, z.Rc.H * iw / ih))));
                         double sw = W, sh = H, ox = 0, oy = 0, tw = W, th = H;
                         if (pos == 5) { sw = span.W / (double)Q; sh = span.H / (double)Q; ox = (span.Left - m.Rc.Left) / (double)Q; oy = (span.Top - m.Rc.Top) / (double)Q; }
                         if (pos == 0 || pos == 1) { tw = iw / Q; th = ih / Q; }
@@ -142,13 +165,42 @@ namespace Moonbar
         }
     }
 
+    /// The light inside a piece of glass: it starts under the pointer when pressed, spreads, and reaches glass close by.
+    public class Glow : FrameworkElement
+    {
+        static readonly DependencyProperty PowerProperty = DependencyProperty.Register("Power", typeof(double), typeof(Glow), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        readonly Theme t; readonly double radius; Point at; double goal; public Glow(Theme th, double r) { t = th; radius = r; IsHitTestVisible = false; }
+        void To(double v, int ms) { if (Math.Abs(v - goal) < .01) return; goal = v; U.Anim(this, PowerProperty, v, ms); }
+        /// Lets every glow in the list answer to the pointer over a window.
+        public static void Follow(Window w, List<Glow> all)
+        {
+            bool down = false; Action<MouseEventArgs> move = delegate(MouseEventArgs e) { foreach (var g in all) if (g.IsVisible) g.Near(e.GetPosition(g), down); };
+            w.PreviewMouseMove += delegate(object s, MouseEventArgs e) { down = down && e.LeftButton == MouseButtonState.Pressed; move(e); }; w.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e) { down = true; move(e); };
+            w.PreviewMouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e) { down = false; move(e); }; w.MouseLeave += delegate { down = false; foreach (var g in all) g.To(0, 320); };
+        }
+        void Near(Point p, bool down)
+        {
+            double w = ActualWidth, h = ActualHeight, dx = Math.Max(0, Math.Max(-p.X, p.X - w)), dy = Math.Max(0, Math.Max(-p.Y, p.Y - h)), far = Math.Sqrt(dx * dx + dy * dy), reach = down ? 90 : 30, v = far > reach ? 0 : (1 - far / reach) * (down ? 1 : Math.Min(w, h) > 200 ? 0 : .42);
+            at = p; To(Math.Round(v, 1), down ? 110 : 280); if (goal > 0) InvalidateVisual();
+        }
+        protected override void OnRender(DrawingContext dc)
+        {
+            double k = (double)GetValue(PowerProperty), w = ActualWidth, h = ActualHeight; if (k < .01 || w < 2) return; double q = Math.Min(radius, h / 2), size = 70 + 90 * k;
+            var b = new RadialGradientBrush { MappingMode = BrushMappingMode.Absolute, Center = at, GradientOrigin = at, RadiusX = size, RadiusY = size }; double top = (t.Dark ? .26 : .5) * k; b.GradientStops.Add(new GradientStop(C.A(Colors.White, top), 0)); b.GradientStops.Add(new GradientStop(C.A(Colors.White, top * .4), .45)); b.GradientStops.Add(new GradientStop(C.A(Colors.White, 0), 1));
+            dc.DrawRoundedRectangle(b, null, new Rect(0, 0, w, h), q, q); b = b.Clone(); b.GradientStops[0].Color = C.A(Colors.White, .75 * k); b.GradientStops[1].Color = C.A(Colors.White, .3 * k); dc.DrawRoundedRectangle(null, new Pen(b, 1), new Rect(.5, .5, w - 1, h - 1), q - .5, q - .5);
+        }
+    }
+
     public class GlassPanel : FrameworkElement
     {
-        public Theme T; public double Radius; public Backdrop Back; public double Shadow = 10; public bool Flat, TopEdge, Sunken, Panel, Lit; Rect last; public TranslateTransform Slide; // the panel's opening movement, left out when working out where the glass will rest
+        /// Pictures: it carries icons and no text, so it can stay clearer.
+        public Theme T; public double Radius; public Backdrop Back; public double Shadow = 10; public bool Flat, TopEdge, Sunken, Panel, Lit, Own, Pictures; Rect last; public TranslateTransform Slide; // the panel's opening movement, left out when working out where the glass will rest
         public GlassPanel(Theme t, Backdrop b) { T = t; Back = b; Radius = t.Radius; LayoutUpdated += delegate { if (Back != null && ActualWidth > 0 && PresentationSource.FromVisual(this) != null) { var r = Px(); if (Math.Abs(r.X - last.X) > 1 || Math.Abs(r.Y - last.Y) > 1) { last = r; InvalidateVisual(); } } }; }
         Rect Px() { try { var a = PointToScreen(new Point(0, 0)); var b = PointToScreen(new Point(ActualWidth, ActualHeight)); if (App.Preview) { a.Y -= App.Away; b.Y -= App.Away; } if (Slide != null) { var v = Zoom() * new Vector(Slide.X, Slide.Y); a -= v; b -= v; } return new Rect(a, b); } catch { return last; } }
         // live glass: pictures made by Live while the panel is open
         BitmapSource ready; Rect readyAt; public readonly Liquid.Feel Feel = new Liquid.Feel(); public Liquid.Lens Lens; public Rect At { get { return last; } }
+        /// Leaves the glass fully formed, whatever it was in the middle of.
+        public void Settle() { Feel.Finish(); ready = null; InvalidateVisual(); }
         public void Take(BitmapSource pic, Rect at, Backdrop b) { ready = pic; readyAt = at; Back = b; InvalidateVisual(); }
         double Zoom() { var s = PresentationSource.FromVisual(this); return s == null ? 1 : s.CompositionTarget.TransformToDevice.M11; }
         Brush Behind(Rect r, double dy)
@@ -163,14 +215,15 @@ namespace Moonbar
             {
                 dc.DrawRectangle(C.B(T.Tint), null, r); Bevel(dc, r, Sunken); return;
             }
+            last = Px(); BitmapSource pane = null; double deep = 1; var dusk = Colors.Black; bool liquid = Back != null && Back.Near != null;
+            if (liquid) { pane = ready != null && readyAt == last ? ready : Liquid.Make(Back, last, last.Width / w, Radius, T, Lit, Feel, ref Lens, false, Own, Pictures); if (pane == null) return; deep = Feel.Shade * Feel.Form; dusk = C.Mix(Colors.Black, Feel.Mood, .22); }
             if (Shadow > 0 && !Flat)
-                for (int i = 1; i <= 7; i++) { double e = Shadow * i / 7; dc.DrawRoundedRectangle(C.B(C.A(Colors.Black, (T.Dark ? .055 : .026) * (1.15 - i / 7.0))), null, new Rect(-e, -e * .55, w + e * 2, h + e * 1.7), q + e, q + e); }
+                for (int i = 1; i <= 7; i++) { double e = Shadow * i / 7; dc.DrawRoundedRectangle(C.B(C.A(dusk, deep * (T.Dark ? .055 : liquid ? .034 : .026) * (1.15 - i / 7.0))), null, new Rect(-e, -e * .55, w + e * 2, h + e * 1.7), q + e, q + e); }
             if (T.Neon) for (int i = 4; i > 0; i--) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(T.Accent, .09)), i * 3.2), r, q, q);
-            last = Px();
-            if (Back != null && Back.Near != null)
+            if (liquid)
             {
-                var pane = ready != null && readyAt == last ? ready : Liquid.Make(Back, last, last.Width / w, Radius, T, Lit, Feel, ref Lens, false); if (pane == null) return;
-                if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); dc.DrawImage(pane, r); return;
+                if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10 * Feel.Form)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); dc.DrawImage(pane, r);
+                if (Access.Stark) dc.DrawRoundedRectangle(null, new Pen(C.B(T.Dark ? Colors.White : Colors.Black), 1.5), new Rect(.75, .75, w - 1.5, h - 1.5), Math.Max(0, q - .75), Math.Max(0, q - .75)); return;
             }
             if (T.Blur)
             {

@@ -46,7 +46,7 @@ namespace Moonbar
         {
             get
             {
-                if (!Blur) return 1; double g = Store.S.Glass;
+                if (!Blur) return 1; if (Access.Solid || Access.Stark) return .96; double g = Store.S.Glass;
                 return g < 0.5 ? TintAlpha * (0.35 + 0.65 * g * 2) : TintAlpha + (0.97 - TintAlpha) * (g - 0.5) * 2;
             }
         }

@@ -76,7 +76,6 @@ namespace Moonbar
             Dw(Acc, "AccentColorMenu", Abgr(a)); Dw(Acc, "StartColorMenu", Abgr(shades[4]));
             uint argb = 0xC4000000u | (uint)a.R << 16 | (uint)a.G << 8 | a.B;
             Dw(Dwm, "AccentColor", Abgr(a)); Dw(Dwm, "ColorizationColor", argb); Dw(Dwm, "ColorizationAfterglow", argb);
-            Dw(Pers, "EnableTransparency", 1);
         }
         public static readonly ManualResetEvent Told = new ManualResetEvent(true);
         public static void Broadcast()

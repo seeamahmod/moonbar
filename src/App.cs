@@ -16,7 +16,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace Moonbar
 {
@@ -171,7 +171,7 @@ namespace Moonbar
         /// Saves pictures of Moonbar's own windows over the theme's wallpaper. Nothing else on screen is captured.
         static void PreviewRun(string dir, string[] only)
         {
-            var s = Store.S; s.ThemeBorders = s.ThemeMode = false; s.AllMonitors = false; s.Accent = ""; s.Hidden.Clear(); var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; app.DispatcherUnhandledException += delegate(object o, DispatcherUnhandledExceptionEventArgs e) { Store.Log(e.Exception); e.Handled = true; };
+            Access.Try = string.Join(" ", Environment.GetCommandLineArgs().Where(x => x == "stark" || x == "solid")); var s = Store.S; s.ThemeBorders = s.ThemeMode = false; s.AllMonitors = false; s.Accent = ""; s.Hidden.Clear(); var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown }; app.DispatcherUnhandledException += delegate(object o, DispatcherUnhandledExceptionEventArgs e) { Store.Log(e.Exception); e.Handled = true; };
             app.Startup += delegate
             {
                 Badges.Poll(); AppTracker.Start(); Audio.Poll(); Stats.Poll(); NowPlaying.Poll(); Weather.Poll(); StartMenu.Load(); var jobs = new Queue<Action>(); string[] kinds = { "", "start", "hub", "control", "weather", "panel", "desktop" };

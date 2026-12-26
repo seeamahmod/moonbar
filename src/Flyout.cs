@@ -16,16 +16,16 @@ namespace Moonbar
 {
     class Flyout : Window
     {
-        public static Flyout Open; public readonly string Kind; public readonly Theme T; public Action Tick; readonly Grid host; bool closing; IntPtr hwnd; readonly bool side; readonly TranslateTransform slide = new TranslateTransform(); public Backdrop Back;
-        public readonly List<GlassPanel> Panes = new List<GlassPanel>(); public bool Gone { get { return closing; } }
+        public static Flyout Open; public readonly string Kind; public readonly Theme T; public Action Tick; readonly Grid host; bool closing, over; readonly List<Glow> glows = new List<Glow>(); IntPtr hwnd; readonly bool side; readonly TranslateTransform slide = new TranslateTransform(); public Backdrop Back;
+        public readonly List<GlassPanel> Panes = new List<GlassPanel>(); public bool Gone { get { return over; } }
         public FrameworkElement Body { get { return host; } }
         public static void CloseAny() { if (Open != null) Open.Shut(); }
-        public static void Show(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft = false, bool side = false, POINT? at = null, bool bare = false)
+        public static void Show(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft = false, bool side = false, POINT? at = null, bool bare = false, double round = 0)
         {
             if (Open != null) { bool same = Open.Kind == kind; Open.Shut(); if (same) return; }
-            try { Open = new Flyout(bar, anchor, kind, width, build, alignLeft, side, at, bare); } catch (Exception e) { Open = null; Store.Log(e); }
+            try { Open = new Flyout(bar, anchor, kind, width, build, alignLeft, side, at, bare, round); } catch (Exception e) { Open = null; Store.Log(e); }
         }
-        Flyout(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft, bool side, POINT? at, bool bare)
+        Flyout(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft, bool side, POINT? at, bool bare, double round)
         {
             this.side = side;
             Kind = kind; T = Theme.Cur; Title = "Moonbar " + kind; WindowStyle = WindowStyle.None; AllowsTransparency = true; Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true; ResizeMode = ResizeMode.NoResize; WindowStartupLocation = WindowStartupLocation.Manual; FontFamily = T.Face; UseLayoutRounding = true;
@@ -35,22 +35,29 @@ namespace Moonbar
             int x = alignLeft ? cx - (int)(pad * k * sc) : cx - w / 2, inset = (int)((pad - 10) * k * sc); x = Math.Max(m.Rc.Left - inset, Math.Min(m.Rc.Right - w + inset, x));
             if (side) x = m.Rc.Right - w + (int)((pad - 14) * k * sc); bool below = top;
             if (at != null) { x = Math.Min(at.Value.X - (int)(pad * k * sc), m.Rc.Right - w + inset); below = at.Value.Y < m.Rc.Top + m.Rc.H * .55; }
-            Back = T.Liquid ? Backdrops.Pane(m, x, w) : T.Blur ? Backdrops.Screen(m) : null; var glass = new GlassPanel(T, Back) { Slide = slide, Radius = T.Radius < 8 ? T.Radius : Math.Max(18, Math.Min(26, T.Radius + 4)), Shadow = 18, Panel = true };
-            host = new Grid { Margin = new Thickness(pad, below ? 8 : pad, pad, below ? pad : 8), VerticalAlignment = below ? VerticalAlignment.Top : VerticalAlignment.Bottom }; if (!side && !bare) { host.Children.Add(glass); Panes.Add(glass); } host.Children.Add(build(this)); if (side) { host.VerticalAlignment = VerticalAlignment.Stretch; host.Margin = new Thickness(0, top ? 8 : 14, 0, top ? 14 : 0); }
+            Back = T.Liquid ? Backdrops.Pane(m, x, w) : T.Blur ? Backdrops.Screen(m) : null; var glass = new GlassPanel(T, Back) { Slide = slide, Radius = T.Radius < 8 ? T.Radius : round > 0 ? round : Math.Max(18, Math.Min(26, T.Radius + 4)), Shadow = 18, Panel = true };
+            host = new Grid { Margin = new Thickness(pad, below ? 8 : pad, pad, below ? pad : 8), VerticalAlignment = below ? VerticalAlignment.Top : VerticalAlignment.Bottom }; if (!side && !bare) { host.Children.Add(glass); Panes.Add(glass); if (T.Liquid) { var l = new Glow(T, glass.Radius); glows.Add(l); host.Children.Add(l); } } host.Children.Add(build(this)); if (side) { host.VerticalAlignment = VerticalAlignment.Stretch; host.Margin = new Thickness(0, top ? 8 : 14, 0, top ? 14 : 0); }
             if (sc != 1) host.LayoutTransform = new ScaleTransform(sc, sc);
             var root = new Grid(); root.Children.Add(host); Content = root; Left = x / k; Top = m.Rc.Top / k; Width = w / k; Height = h / k; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal); Resources.MergedDictionaries.Add(U.ScrollStyle());
             SourceInitialized += delegate { hwnd = new WindowInteropHelper(this).Handle; N.SetWindowLong(hwnd, -20, N.GetWindowLong(hwnd, -20) | 0x80); int y0 = top ? m.Rc.Top + reserve : m.Rc.Top + other; if (at != null) { int g = (int)(8 * k * sc); if (below) { h = m.Rc.Bottom - (at.Value.Y - g); y0 = at.Value.Y - g; } else { y0 = m.Rc.Top; h = at.Value.Y + g - m.Rc.Top; } } if (App.Preview) y0 += App.Away; N.SetWindowPos(hwnd, N.TOPMOST, x, y0, w, h, N.NOACTIVATE); };
-            if (side) slide.X = width; else slide.Y = top ? -14 : 14; host.RenderTransform = slide; host.Opacity = side ? 1 : 0;
+            Closed += delegate { over = true; }; Glow.Follow(this, glows); if (side) slide.X = width; else slide.Y = top ? -14 : 14; host.RenderTransform = slide; host.Opacity = side ? 1 : 0;
             Deactivated += delegate { Dispatcher.BeginInvoke(new Action(Shut)); }; PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Shut(); e.Handled = true; } };
             if (App.Preview) { ShowActivated = false; base.Show(); slide.X = slide.Y = 0; host.Opacity = 1; return; }
-            if (T.Liquid && Store.S.LiveGlass) { SourceInitialized += delegate { Live.Hide(this, hwnd); }; ContentRendered += delegate { Live.Run(this, hwnd, m.Rc); }; }
+            if (T.Liquid && Store.S.LiveGlass) { SourceInitialized += delegate { Live.Hide(this, hwnd); if (!side && U.Motion && Live.Ready) foreach (var p in Panes) p.Feel.Appear(); }; ContentRendered += delegate { Live.Run(this, hwnd, m.Rc); }; }
             base.Show(); if (!N.SetForegroundWindow(hwnd)) { N.Keys(0xE8); N.SetForegroundWindow(hwnd); } Activate();
             U.Anim(host, OpacityProperty, 1, 150); U.Anim(slide, side ? TranslateTransform.XProperty : TranslateTransform.YProperty, 0, side ? 340 : 240, side ? new QuinticEase { EasingMode = EasingMode.EaseOut } : null);
         }
         /// One free-standing piece of glass with something on it.
-        public Grid Piece(UIElement on, double radius, double shadow = 6, bool lit = false) { var g = new Grid(); var p = new GlassPanel(T, Back) { Radius = radius, Shadow = shadow, Panel = true, Lit = lit, Slide = slide }; Panes.Add(p); g.Children.Add(p); g.Children.Add(on); return g; }
+        public Grid Piece(UIElement on, double radius, double shadow = 6, bool lit = false) { var g = new Grid(); var p = new GlassPanel(T, Back) { Radius = radius, Shadow = shadow, Panel = true, Lit = lit, Slide = slide }; Panes.Add(p); g.Children.Add(p); if (T.Liquid) { var l = new Glow(T, radius); glows.Add(l); g.Children.Add(l); } g.Children.Add(on); if (on is Tap) Flex(g); return g; }
+        /// Glass gives a little when pressed, and springs back.
+        void Flex(Grid g)
+        {
+            if (!T.Liquid || !U.Motion || Access.Stark) return; var z = new ScaleTransform(1, 1); g.RenderTransform = z; g.RenderTransformOrigin = new Point(.5, .5); bool down = false;
+            g.PreviewMouseLeftButtonDown += delegate { down = true; U.Anim(z, ScaleTransform.ScaleXProperty, 1.045, 130); U.Anim(z, ScaleTransform.ScaleYProperty, 1.06, 130); };
+            Action up = delegate { if (!down) return; down = false; foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) U.Anim(z, p, 1, 460, new ElasticEase { Oscillations = 1, Springiness = 5 }); }; g.PreviewMouseLeftButtonUp += delegate { up(); }; g.MouseLeave += delegate { up(); };
+        }
         static double OtherReserve(BarWindow b) { var o = App.Bars.FirstOrDefault(x => x != b && x.Mon.Name == b.Mon.Name); return o == null ? 0 : o.ReserveDip; }
-        public void Shut() { if (closing) return; closing = true; if (Open == this) Open = null; if (!U.Motion) { Close(); return; } var a = new DoubleAnimation(side ? ActualWidth : 0, TimeSpan.FromMilliseconds(side ? 200 : 90)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } }; a.Completed += delegate { Close(); }; if (side) slide.BeginAnimation(TranslateTransform.XProperty, a); else host.BeginAnimation(OpacityProperty, a); }
+        public void Shut() { if (closing) return; closing = true; if (Open == this) Open = null; if (!U.Motion) { Close(); return; } bool melt = !side && T.Liquid && Store.S.LiveGlass && Live.Ready; if (melt) foreach (var p in Panes) p.Feel.Vanish(); var a = new DoubleAnimation(side ? ActualWidth : 0, TimeSpan.FromMilliseconds(side ? 200 : melt ? 130 : 90)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } }; a.Completed += delegate { Close(); }; if (side) slide.BeginAnimation(TranslateTransform.XProperty, a); else host.BeginAnimation(OpacityProperty, a); }
     }
 
     static partial class Panels
@@ -70,11 +77,11 @@ namespace Moonbar
                     if (it.Do == null) { var h = U.Tx(t, it.Text, 12, true, true); h.Margin = new Thickness(11, 6, 11, 5); s.Children.Add(h); continue; }
                     FrameworkElement ic = it.Img != null ? (FrameworkElement)new Image { Source = it.Img, Width = 18, Height = 18 } : it.Icon != null ? new Ico(it.Icon, 16, t.Text, t.Accent) : null;
                     var tx = U.Tx(t, it.Text, 13); tx.Margin = new Thickness(ic == null ? 2 : 10, 0, 0, 0); var g = new DockPanel(); if (ic != null) g.Children.Add(ic); if (it.More) { var ch = new Ico("chevron-right", 13, t.Muted); DockPanel.SetDock(ch, Dock.Right); g.Children.Add(ch); } g.Children.Add(tx);
-                    var tap = new Tap(t, g, delegate { f.Shut(); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; U.Named(tap, it.Text); s.Children.Add(tap);
+                    var tap = new Tap(t, g, delegate { f.Shut(); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); U.Named(tap, it.Text); s.Children.Add(tap);
                 }
                 s.PreviewKeyDown += delegate(object o, KeyEventArgs e) { var el = Keyboard.FocusedElement as UIElement; if (el == s && (e.Key == Key.Down || e.Key == Key.Up)) { s.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.First : FocusNavigationDirection.Last)); e.Handled = true; return; } if (el != null && (e.Key == Key.Down || e.Key == Key.Up)) { el.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous)); e.Handled = true; } };
                 return s;
-            }, b.Menu, false, at);
+            }, b.Menu, false, at, false, 15); // items inset by 6 with corners of 9 follow the menu's own curve
         }
         public static void AppMenu(BarWindow b, FrameworkElement a, AppItem i)
         {
@@ -301,7 +308,7 @@ namespace Moonbar
             {
                 var t = f.T; var s = new DockPanel { Margin = new Thickness(16), Height = Math.Min(560, b.Mon.Rc.H / b.Mon.Dpi / Store.S.PanelScale() - 230) }; var q = U.Input(t, "Search apps, or type anything to search the web", 15); var bar = new DockPanel(); bar.Children.Add(U.M(new Ico("magnifier", 18, t.Accent), 2, 0, 12)); bar.Children.Add(q); var card = U.Card(t, bar, 12); DockPanel.SetDock(card, Dock.Top); s.Children.Add(card);
                 Action<string, Action> foot = null; var ft = U.Split(U.Row(new Ico("house", 16, t.Muted), U.M(U.Tx(t, Demo.On ? "Moonbar" : Environment.UserName, 12.5, false, true), 8)), U.Row(PowerItems().Select(p => (UIElement)IcoBtn(t, p.Icon, p.Text, 17, delegate { f.Shut(); p.Do(); })).ToArray())); ft.Margin = new Thickness(2, 10, 0, 0); DockPanel.SetDock(ft, Dock.Bottom); s.Children.Add(ft); if (foot != null) foot = null;
-                var wrap = new WrapPanel(); var body = new StackPanel(); var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body, Focusable = false, Margin = new Thickness(0, 10, -8, 0) }; s.Children.Add(sv); var waiting = new List<KeyValuePair<Image, StartApp>>(); Action enter = null; int had = -1;
+                var wrap = new WrapPanel(); var body = new StackPanel(); var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = body, Focusable = false, Margin = new Thickness(0, 10, -8, 0) }; U.SoftEdges(sv); s.Children.Add(sv); var waiting = new List<KeyValuePair<Image, StartApp>>(); Action enter = null; int had = -1;
                 Func<string, ImageSource, Action, Action, StartApp, UIElement> tile = delegate(string n, ImageSource ic, Action go, Action pin, StartApp sa) { var im = new Image { Source = ic, Width = 34, Height = 34 }; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); if (ic == null && sa != null) waiting.Add(new KeyValuePair<Image, StartApp>(im, sa)); var x = U.Tx(t, n, 11.5); x.HorizontalAlignment = HorizontalAlignment.Center; x.Margin = new Thickness(0, 8, 0, 0); var tp = new Tap(t, U.Col(im, x), delegate { f.Shut(); go(); }) { Width = 88, Height = 84, Padding = new Thickness(5, 8, 5, 6), Rad = new CornerRadius(Math.Min(12, t.Radius)) }; U.Tip(tp, t, n + (pin != null ? " (right-click to pin)" : "")); if (pin != null) tp.MouseRightButtonUp += delegate { pin(); f.Shut(); }; return tp; };
                 Action fill = delegate
                 {
