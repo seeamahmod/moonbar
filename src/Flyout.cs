@@ -41,6 +41,7 @@ namespace Moonbar
             if (sc != 1) host.LayoutTransform = new ScaleTransform(sc, sc);
             var root = new Grid(); root.Children.Add(host); Content = root; Left = x / k; Top = m.Rc.Top / k; Width = w / k; Height = h / k; TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal); Resources.MergedDictionaries.Add(U.ScrollStyle());
             SourceInitialized += delegate { hwnd = new WindowInteropHelper(this).Handle; N.SetWindowLong(hwnd, -20, N.GetWindowLong(hwnd, -20) | 0x80); int y0 = top ? m.Rc.Top + reserve : m.Rc.Top + other; if (at != null) { int g = (int)(8 * k * sc); if (below) { h = m.Rc.Bottom - (at.Value.Y - g); y0 = at.Value.Y - g; } else { y0 = m.Rc.Top; h = at.Value.Y + g - m.Rc.Top; } } if (App.Preview) y0 += App.Away; N.SetWindowPos(hwnd, N.TOPMOST, x, y0, w, h, N.NOACTIVATE); };
+            if (kind.StartsWith("win:")) { Tap lit = null; Carry.Enable(this, d => Carry.Up<Tap>(d), e => ((Tap)e).Held, e => { var on = e == null ? null : Carry.Up<Tap>(e.OriginalSource as DependencyObject); if (on == lit) return; if (lit != null) lit.Bg = Brushes.Transparent; lit = on; if (lit != null) lit.Bg = lit.Over; }, 450); }
             Closed += delegate { over = true; App.Tidy(15); }; Glow.Follow(this, glows); if (side) slide.X = width; else slide.Y = top ? -14 : 14; host.RenderTransform = slide; host.Opacity = side ? 1 : 0;
             Deactivated += delegate { Dispatcher.BeginInvoke(new Action(delegate { if ((DateTime.UtcNow - asked).TotalSeconds < 2) Wait(); else Shut(); })); }; PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Escape) { Shut(); e.Handled = true; } };
             if (App.Preview) { ShowActivated = false; base.Show(); slide.X = slide.Y = 0; host.Opacity = 1; return; }
@@ -80,7 +81,7 @@ namespace Moonbar
     static partial class Panels
     {
         // ---- menus -------------------------------------------------------
-        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More, Stay; }
+        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More, Stay; public Action Held; }
         static MI Line() { return new MI(); }
         static MI It(string icon, string text, Action a) { return new MI { Icon = icon, Text = text, Do = a }; }
         static void Menu(BarWindow b, FrameworkElement a, string kind, IEnumerable<MI> items, double width = 232, POINT? at = null)
@@ -96,7 +97,7 @@ namespace Moonbar
                     if (it.Do == null) { var h = U.Tx(t, it.Text, 12, true, true); h.Margin = new Thickness(11, 6, 11, 5); s.Children.Add(h); continue; }
                     FrameworkElement ic = it.Img != null ? (FrameworkElement)new Image { Source = it.Img, Width = 18, Height = 18 } : it.Icon != null ? new Ico(it.Icon, 16, t.Text, t.Accent) : null;
                     var tx = U.Tx(t, it.Text, 13); tx.Margin = new Thickness(ic == null ? 2 : 10, 0, 0, 0); var g = new DockPanel(); if (ic != null) g.Children.Add(ic); if (it.More) { var ch = new Ico("chevron-right", 13, t.Muted); DockPanel.SetDock(ch, Dock.Right); g.Children.Add(ch); } g.Children.Add(tx);
-                    var tap = new Tap(t, g, delegate { chosen(it); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); U.Named(tap, it.Text); s.Children.Add(tap);
+                    var tap = new Tap(t, g, delegate { chosen(it); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); tap.Held = it.Held; U.Named(tap, it.Text); s.Children.Add(tap);
                 }
                 s.PreviewKeyDown += delegate(object o, KeyEventArgs e) { var el = Keyboard.FocusedElement as UIElement; if (el == s && (e.Key == Key.Down || e.Key == Key.Up)) { s.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.First : FocusNavigationDirection.Last)); e.Handled = true; return; } if (el != null && (e.Key == Key.Down || e.Key == Key.Up)) { el.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous)); e.Handled = true; } };
                 return s;
@@ -108,7 +109,7 @@ namespace Moonbar
             if (i.Key != "bin") { l.Add(It("pin", i.Pin != null ? "Unpin from bar" : "Pin to bar", delegate { AppTracker.TogglePin(i); })); if (i.Pin != null) { l.Add(It("chevron-left", "Move left", delegate { AppTracker.Move(i, -1); })); l.Add(It("chevron-right", "Move right", delegate { AppTracker.Move(i, 1); })); } }
             if (i.Running) { l.Add(Line()); l.Add(It("xmark", i.Wins.Count > 1 ? "Close all windows" : "Close window", delegate { foreach (var w in i.Wins) AppTracker.Close(w); })); } Menu(b, a, "app:" + i.Key, l, 250);
         }
-        public static void Windows(BarWindow b, FrameworkElement a, AppItem i) { Menu(b, a, "win:" + i.Key, new[] { new MI { Text = i.Name } }.Concat(i.Wins.Select(w => new MI { Text = N.Title(w), Img = i.Icon, Do = delegate { AppTracker.Activate(w); } })), 320); }
+        public static void Windows(BarWindow b, FrameworkElement a, AppItem i) { Menu(b, a, "win:" + i.Key, new[] { new MI { Text = i.Name } }.Concat(i.Wins.Select(w => new MI { Text = N.Title(w), Img = i.Icon, Do = delegate { AppTracker.Activate(w); }, Held = delegate { Flyout.CloseAny(); Carry.Bring(w); } })), 320); }
         public static void BarMenu(BarWindow b)
         {
             var g = Theme.All.Where(t => t.Id != Store.S.Theme).ToList(); var pair = Theme.Cur.Pair; Menu(b, null, "bar", new[] { It("sliders", "Customise this bar", delegate { App.OpenSettings("Bar"); }), It("paintbrush", "Themes", delegate { App.OpenSettings(); }), pair != "" ? It("contrast", Theme.Get(pair).Name, delegate { App.SetTheme(pair); }) : It("color-palette-2", "Next theme", delegate { App.SetTheme(Theme.All[(Theme.All.IndexOf(Theme.Cur) + 1) % Theme.All.Count].Id); }), Line(), It("inbox", "Show Windows tray icons", WinTaskbar.Peek), It("gauge", "Task Manager", delegate { AppTracker.Launch("taskmgr.exe"); }), Line(), It("door-open", "Quit and bring Windows back", App.Quit) });

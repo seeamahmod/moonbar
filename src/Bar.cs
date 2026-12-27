@@ -76,6 +76,12 @@ namespace Moonbar
             else if (w.Count == 1) { if (w[0] == AppTracker.Foreground && !N.IsIconic(w[0])) N.ShowWindowAsync(w[0], 6); else AppTracker.Activate(w[0]); }
             else Panels.Windows(bar, this, Item);
         }
+        /// What happens when something dragged from another app is held over this icon.
+        public Action Held()
+        {
+            if (Press != null || Item.Wins.Count == 0) return null;
+            return delegate { var w = Item.Wins; if (w.Count == 1) { Flyout.CloseAny(); Carry.Bring(w[0]); } else if (w.Count > 1 && (Flyout.Open == null || Flyout.Open.Kind != "win:" + Item.Key)) { Panels.Windows(bar, this, Item); Carry.Watch(Flyout.Open); } };
+        }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { if (Press != null) return; Panels.AppMenu(bar, this, Item); e.Handled = true; }
         protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle && Press == null) { Hop(1); AppTracker.Launch(AppTracker.LaunchPath(Item)); } base.OnMouseDown(e); }
     }
@@ -101,6 +107,7 @@ namespace Moonbar
                 Place(); Build();
             };
             MouseRightButtonUp += delegate { Panels.BarMenu(this); }; Glow.Follow(this, glows);
+            if (!menu) Carry.Enable(this, d => Carry.Up<AppButton>(d), e => ((AppButton)e).Held(), e => { mouseX = e == null || zone == null || Carry.Up<AppButton>(e.OriginalSource as DependencyObject) == null ? double.NaN : e.GetPosition(this).X; Tick(); }, 450);
         }
         public void Place()
         {
