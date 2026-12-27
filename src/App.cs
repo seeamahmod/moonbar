@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
 
 namespace Moonbar
 {
@@ -83,7 +83,7 @@ namespace Moonbar
                 if (n % 2 == 0 && !sampling) { sampling = true; ThreadPool.QueueUserWorkItem(delegate { try { Stats.Poll(); } finally { sampling = false; } Ui(Changed); }); } else if (Countdown.Running || Countdown.Rang) Changed();
                 if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick();
                 if (n % 3 == 1) Badges.Poll(); if (n % 10 == 5) ThreadPool.QueueUserWorkItem(delegate { Tray.ReadChoices(); Tray.Find(); });
-                if (n % 4 == 0) { if (Mon.Signature() != monSig) Rebuild(true); else { if (Backdrops.CheckChanged()) foreach (var b in Bars) b.Build(); if (!WinTaskbar.Peeking) foreach (var m in Mon.All()) foreach (var b in Bars) if (b.Mon.Name == m.Name) b.Keep(m); } }
+                if (n % 4 == 0) { if (Mon.Signature() != monSig) Rebuild(true); else if (Backdrops.CheckChanged()) foreach (var b in Bars) b.Build(); } Space.Check();
             }; tick.Start(); Tidy(20);
             var full = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) }; full.Tick += delegate { CheckFull(); }; full.Start();
         }
@@ -92,6 +92,7 @@ namespace Moonbar
             if (msg == 0x4A) { var c = (COPYDATASTRUCT)Marshal.PtrToStructure(l, typeof(COPYDATASTRUCT)); if (c.dwData != (IntPtr)0x4D42) return IntPtr.Zero; var s = Marshal.PtrToStringUni(c.lpData, Math.Max(0, c.cbData / 2 - 1)); Ui(delegate { Run(s); }); done = true; return (IntPtr)1; }
             if (msg == shellHook && ((int)w & 0xFFFF) == 0x8006) AppTracker.Flash(l);
             if (msg == taskbarCreated && !Tray.Asking) { WinTaskbar.Hide(); foreach (var b in Bars) b.Forget(); } // Explorer restarted; the next check asks for the space again, once apps have put their icons back
+            if (msg == 0x1A && (int)w == 0x2F) Space.Soon(); // someone announced a new free area
             if (msg == 0x7E) Ui(delegate { Rebuild(true); });
             return IntPtr.Zero;
         }

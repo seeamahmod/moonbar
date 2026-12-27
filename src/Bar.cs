@@ -103,7 +103,7 @@ namespace Moonbar
             SourceInitialized += delegate
             {
                 hwnd = new WindowInteropHelper(this).Handle; N.SetWindowLong(hwnd, -20, N.GetWindowLong(hwnd, -20) | 0x08000000 | 0x80); space = new AppBar(hwnd);
-                HwndSource.FromHwnd(hwnd).AddHook(delegate(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool done) { if (msg == AppBar.Msg && (int)w == 1) Dispatcher.BeginInvoke(new Action(delegate { var now = Mon.All().FirstOrDefault(x => x.Name == Mon.Name); if (now != null) Keep(now); })); if (msg == 0x21) { done = true; return (IntPtr)3; } return IntPtr.Zero; });
+                HwndSource.FromHwnd(hwnd).AddHook(delegate(IntPtr h, int msg, IntPtr w, IntPtr l, ref bool done) { if (msg == AppBar.Msg && (int)w == 1) Dispatcher.BeginInvoke(new Action(Space.Soon)); if (msg == 0x21) { done = true; return (IntPtr)3; } return IntPtr.Zero; });
                 Place(); Build();
             };
             MouseRightButtonUp += delegate { Panels.BarMenu(this); }; Glow.Follow(this, glows);
@@ -112,21 +112,15 @@ namespace Moonbar
         public void Place()
         {
             if (hwnd == IntPtr.Zero) return; int px = (int)Math.Ceiling(ReserveDip * Mon.Dpi), h = (int)Math.Ceiling((ReserveDip + (Menu ? 14 : T.Layout == BarLayout.Mac ? 84 * Math.Max(1, Sc) : 44)) * Mon.Dpi);
-            if (!App.Preview) { give = Math.Min(give, px); space.Set(Mon, Top_, px - give); } N.SetWindowPos(hwnd, N.TOPMOST, Mon.Rc.Left, (Top_ ? Mon.Rc.Top : Mon.Rc.Bottom - h) + (App.Preview ? App.Away : 0), Mon.Rc.W, h, N.NOACTIVATE);
+            if (!App.Preview) { space.Set(Mon, Top_, px); Space.Soon(); } N.SetWindowPos(hwnd, N.TOPMOST, Mon.Rc.Left, (Top_ ? Mon.Rc.Top : Mon.Rc.Bottom - h) + (App.Preview ? App.Away : 0), Mon.Rc.W, h, N.NOACTIVATE);
         }
-        /// Asks for the space again if Windows no longer keeps it free.
-        public void Keep(Mon now)
-        {
-            if (Drag.On || WinTaskbar.Peeking) return; int px = (int)Math.Ceiling(ReserveDip * Mon.Dpi), kept = Top_ ? now.Work.Top - now.Rc.Top : now.Rc.Bottom - now.Work.Bottom, extra = kept - px;
-            if (extra < 0) { give = Math.Max(0, give + extra); if (give > 0) Place(); else Reregister(); return; }
-            if (extra <= 2 || give >= px) { gaps = 0; return; } if ((DateTime.UtcNow - tried).TotalSeconds < 1) return; tried = DateTime.UtcNow; // more is kept free than this bar needs
-            if (gaps++ == 0) { WinTaskbar.Tuck(); Reregister(); return; }
-            // Something invisible, such as the hidden Windows taskbar on some PCs, holds space of its own. It counts as part of ours, so the two together are just right.
-            if (gaps > 8 || WinTaskbar.Used(now, Top_)) return; give = Math.Min(px, give + extra); Store.Log("an empty strip of " + extra + " px is reserved beside the bar; counting it in"); Place();
-        }
-        int give; int gaps; DateTime tried;
-        public void Forget() { space.Forget(); }
-        public void Reregister() { space.Forget(); Place(); }
+        /// Asks for the space again after Explorer restarted, once apps have put their tray icons back.
+        public void Keep() { if (lost != DateTime.MinValue && (DateTime.UtcNow - lost).TotalSeconds > 3) Reregister(); }
+        DateTime lost;
+        public void Forget() { space.Forget(); lost = DateTime.UtcNow; }
+        public void Reregister() { lost = DateTime.MinValue; space.Forget(); Place(); }
+        public int Reserve { get { return (int)Math.Ceiling(ReserveDip * Mon.Dpi); } }
+        public bool Is(IntPtr h) { return h == hwnd; }
         public void Discard() { if (space != null) space.Remove(); Close(); }
         public void Hide_(bool hide) { if (hide == Hidden_) return; Hidden_ = hide; N.ShowWindow(hwnd, hide ? 0 : 8); }
 
@@ -240,12 +234,12 @@ namespace Moonbar
         FrameworkElement MediaChip()
         {
             var art = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(Math.Min(7, T.Radius)), Background = C.B(T.Hover), VerticalAlignment = VerticalAlignment.Center }; var ti = U.Tx(T, "", 11.5, true); var ar = U.Tx(T, "", 10.5, false, true); ti.MaxWidth = ar.MaxWidth = 130; var words = U.Col(ti, ar); words.VerticalAlignment = VerticalAlignment.Center; words.Margin = new Thickness(9, 0, 10, 0); var wave = new Wave(T); var left = U.Tx(T, "", 13, true); left.Margin = new Thickness(8, 0, 2, 0);
-            var glyph = new Ico("moon", 16, T.Accent); Tap b = null; b = Chip("media", U.Row(art, words, wave, left), "Home panel", delegate { Panels.Hub(this, b); }); b.Padding = new Thickness(5, 0, 9, 0);
+            var glyph = new Ico("house", 16, T.Accent); Tap b = null; b = Chip("media", U.Row(art, words, wave, left), "Home panel", delegate { Panels.Hub(this, b); }); b.Padding = new Thickness(5, 0, 9, 0);
             b.MouseWheel += delegate(object s, MouseWheelEventArgs e) { Audio.Set(Audio.Volume + (e.Delta > 0 ? .02 : -.02)); App.Changed(); };
             ups.Add(delegate
             {
                 bool h = NowPlaying.Has; if (Menu) b.Visibility = h || Countdown.Running || Countdown.Rang ? Visibility.Visible : Visibility.Collapsed; words.Visibility = wave.Visibility = h ? Visibility.Visible : Visibility.Collapsed; ti.Text = NowPlaying.Title; ar.Text = NowPlaying.Artist; ar.Visibility = NowPlaying.Artist == "" ? Visibility.Collapsed : Visibility.Visible; wave.Run();
-                if (h && NowPlaying.Art != null) { art.Background = new ImageBrush(NowPlaying.Art) { Stretch = Stretch.UniformToFill }; art.Child = null; } else { art.Background = C.B(h ? T.Hover : Colors.Transparent); glyph.Set(h ? "music" : Countdown.Running || Countdown.Rang ? "stopwatch" : "moon", T.Accent, T.Accent); if (art.Child == null) art.Child = glyph; }
+                if (h && NowPlaying.Art != null) { art.Background = new ImageBrush(NowPlaying.Art) { Stretch = Stretch.UniformToFill }; art.Child = null; } else { art.Background = C.B(h ? T.Hover : Colors.Transparent); glyph.Set(h ? "music" : Countdown.Running || Countdown.Rang ? "stopwatch" : "house", T.Accent, T.Accent); if (art.Child == null) art.Child = glyph; }
                 left.Text = Countdown.Rang ? "Time\u2019s up" : Countdown.Running ? Countdown.Left : ""; left.Foreground = C.B(Countdown.Rang ? T.Accent2 : T.Text); left.Visibility = left.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             }); return b;
         }
