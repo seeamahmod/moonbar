@@ -125,8 +125,8 @@ namespace Moonbar
         /// The options Windows' Start gives an app: its own shortcuts and recent files first, then what Windows can do with it.
         static List<MI> AppOptions(StartApp a, Action changed)
         {
-            var l = new List<MI>(); var id = a.Path; var verbs = ShellApps.Verbs(id); var pins = Store.S.StartPins ?? new List<string>(); string group = null; int left = 12;
-            foreach (var x in ShellApps.Jumps(id)) { if (left-- <= 0) break; var j = x; if (j.Group != group) l.Add(new MI { Text = group = j.Group }); l.Add(new MI { Text = j.Name, Img = j.File != "" ? Icons.App(j.File, true) ?? a.Icon : a.Icon, Do = delegate { ShellApps.Open(id, j); } }); } if (l.Count > 0) l.Add(Line());
+            var l = new List<MI>(); var id = a.Path; var verbs = ShellApps.Verbs(id); var pins = Store.S.StartPins ?? new List<string>(); 
+            l.AddRange(JumpRows(id, ShellApps.Jumps(id), a.Icon, null)); foreach (var x in l) x.Alt = null; if (l.Count > 0) l.Add(Line());
             Action save = delegate { Store.S.StartPins = pins; Store.Save(); changed(); }; int at = pins.IndexOf(id);
             if (at > 0) l.Add(Keep(It("arrow-up", "Move to front", delegate { pins.Remove(id); pins.Insert(0, id); save(); })));
             if (at > 0) l.Add(Keep(It("chevron-left", "Move left", delegate { pins.Remove(id); pins.Insert(at - 1, id); save(); }))); if (at >= 0 && at < pins.Count - 1) l.Add(Keep(It("chevron-right", "Move right", delegate { pins.Remove(id); pins.Insert(at + 1, id); save(); })));

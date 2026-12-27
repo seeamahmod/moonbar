@@ -113,6 +113,25 @@ namespace Moonbar
             if (!N.SetForegroundWindow(h)) { N.Keys(0xE8); N.SetForegroundWindow(h); }
         }
         public static void Close(IntPtr h) { N.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+        /// The names Windows may keep this app's list under, likeliest first.
+        public static List<string> Ids(AppItem i)
+        {
+            var l = new List<string>(); var exe = (i.Exe ?? "").TrimStart('*'); if (exe.EndsWith("\\explorer.exe", StringComparison.OrdinalIgnoreCase)) return new List<string> { "Microsoft.Windows.Explorer" };
+            if (i.Running) l.Add(N.WindowAumid(i.Wins[0])); l.Add(i.Aumid); if (i.Pin != null && (i.Pin.Launch ?? "").EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) l.Add(ShellApps.LinkId(i.Pin.Launch));
+            if (exe != "") l.AddRange(StartMenu.Apps.Where(a => string.Equals(a.Path, exe, StringComparison.OrdinalIgnoreCase) || string.Equals(KnownExe(a.Path), exe, StringComparison.OrdinalIgnoreCase)).Select(a => a.Path)); l.AddRange(StartMenu.Apps.Where(a => a.Name == i.Name).Select(a => a.Path)); l.Add(exe);
+            return l.Where(x => !string.IsNullOrEmpty(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        [DllImport("user32")] static extern bool EndTask(IntPtr h, bool off, bool force);
+        [DllImport("user32")] static extern short CascadeWindows(IntPtr p, int how, IntPtr r, int n, IntPtr[] l);
+        [DllImport("user32")] static extern short TileWindows(IntPtr p, int how, IntPtr r, int n, IntPtr[] l);
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern bool SHObjectProperties(IntPtr h, int kind, string path, string page);
+        /// Windows offers this only when it is switched on in its developer settings.
+        public static bool CanEnd { get { try { using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings")) return k != null && (k.GetValue("TaskbarEndTask") as int? ?? 0) == 1; } catch { return false; } } }
+        public static void End(List<IntPtr> wins) { ShellApps.Side(delegate { foreach (var w in wins) EndTask(w, false, true); }); }
+        /// 0 cascades, 1 stacks and 2 sets side by side.
+        public static void Lay(List<IntPtr> wins, int how) { var l = wins.ToArray(); ShellApps.Side(delegate { foreach (var w in l) if (N.IsIconic(w) || N.IsZoomed(w)) N.ShowWindowAsync(w, 9); Thread.Sleep(120); if (how == 0) CascadeWindows(IntPtr.Zero, 0, IntPtr.Zero, l.Length, l); else TileWindows(IntPtr.Zero, how == 1 ? 1 : 0, IntPtr.Zero, l.Length, l); }); }
+        public static void Properties(string path) { SHObjectProperties(IntPtr.Zero, 2, path, null); }
+        public static void Admin(string path) { ShellApps.Side(delegate { try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "runas" }); } catch (System.ComponentModel.Win32Exception) { } }); } // the person said no
         public static string LaunchPath(AppItem i) { return i.Pin != null ? i.Pin.Launch : i.Aumid != "" ? "shell:AppsFolder\\" + i.Aumid : i.Exe; }
         /// Starts an app without holding up the bar: Windows can take a second or more over it.
         public static void LaunchSoon(string path) { var t = new System.Threading.Thread(() => Launch(path)) { IsBackground = true }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); }

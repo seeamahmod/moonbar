@@ -112,10 +112,19 @@ namespace Moonbar
         public void Place()
         {
             if (hwnd == IntPtr.Zero) return; int px = (int)Math.Ceiling(ReserveDip * Mon.Dpi), h = (int)Math.Ceiling((ReserveDip + (Menu ? 14 : T.Layout == BarLayout.Mac ? 84 * Math.Max(1, Sc) : 44)) * Mon.Dpi);
-            if (!App.Preview) space.Set(Mon, Top_, px); N.SetWindowPos(hwnd, N.TOPMOST, Mon.Rc.Left, (Top_ ? Mon.Rc.Top : Mon.Rc.Bottom - h) + (App.Preview ? App.Away : 0), Mon.Rc.W, h, N.NOACTIVATE);
+            if (!App.Preview) { give = Math.Min(give, px); space.Set(Mon, Top_, px - give); } N.SetWindowPos(hwnd, N.TOPMOST, Mon.Rc.Left, (Top_ ? Mon.Rc.Top : Mon.Rc.Bottom - h) + (App.Preview ? App.Away : 0), Mon.Rc.W, h, N.NOACTIVATE);
         }
         /// Asks for the space again if Windows no longer keeps it free.
-        public void Keep(Mon now) { if (Drag.On) return; int px = (int)Math.Ceiling(ReserveDip * Mon.Dpi); if (Top_ ? now.Work.Top < now.Rc.Top + px : now.Work.Bottom > now.Rc.Bottom - px) Reregister(); }
+        public void Keep(Mon now)
+        {
+            if (Drag.On || WinTaskbar.Peeking) return; int px = (int)Math.Ceiling(ReserveDip * Mon.Dpi), kept = Top_ ? now.Work.Top - now.Rc.Top : now.Rc.Bottom - now.Work.Bottom, extra = kept - px;
+            if (extra < 0) { give = Math.Max(0, give + extra); if (give > 0) Place(); else Reregister(); return; }
+            if (extra <= 2 || give >= px) { gaps = 0; return; } if ((DateTime.UtcNow - tried).TotalSeconds < 1) return; tried = DateTime.UtcNow; // more is kept free than this bar needs
+            if (gaps++ == 0) { WinTaskbar.Tuck(); Reregister(); return; }
+            // Something invisible, such as the hidden Windows taskbar on some PCs, holds space of its own. It counts as part of ours, so the two together are just right.
+            if (gaps > 8 || WinTaskbar.Used(now, Top_)) return; give = Math.Min(px, give + extra); Store.Log("an empty strip of " + extra + " px is reserved beside the bar; counting it in"); Place();
+        }
+        int give; int gaps; DateTime tried;
         public void Forget() { space.Forget(); }
         public void Reregister() { space.Forget(); Place(); }
         public void Discard() { if (space != null) space.Remove(); Close(); }

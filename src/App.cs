@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
 
 namespace Moonbar
 {
@@ -103,7 +103,7 @@ namespace Moonbar
             else if (a == "open")
             {
                 var b = Bars.FirstOrDefault(x => x.Mon.Primary && x.Menu) ?? Bars.First(x => x.Mon.Primary); var d = Bars.First(x => x.Mon.Primary && !x.Menu);
-                if (v == "welcome") new Welcome().Show(); else if (v == "start") Panels.Start(d, d.Anchor("start")); else if (v.StartsWith("options-")) Panels.AppOptionsOf(v.Substring(8)); else if (v == "hub") Panels.Hub(b, b.Anchor("hub") ?? b.Anchor("media")); else if (v == "control") Panels.Control(b, b.Anchor("control")); else if (v == "weather") Panels.WeatherPanel(b, b.Anchor("weather")); else if (v == "panel") Panels.Side(b); else if (v == "desktop") Panels.Desktop(new POINT { X = Mon.All().First(x => x.Primary).Rc.Left + 700, Y = 300 }); else if (v == "menu") Panels.BarMenu(b); else if (v == "tray") Panels.TrayPanel(b, b.Anchor("tray") ?? b.Anchor("control")); else if (v == "system") Panels.SystemMenu(b, b.Anchor("system")); else OpenSettings(v == "settings" ? "Themes" : v);
+                if (v == "welcome") new Welcome().Show(); else if (v == "start") Panels.Start(d, d.Anchor("start")); else if (v.StartsWith("appmenu-")) { var n = v.Substring(8); var e = d.AppRow.OfType<AppButton>().FirstOrDefault(x => x.Item.Name == n); if (e != null) Panels.AppMenu(d, e, e.Item); else Store.Log("no " + n + " on the bar"); } else if (v.StartsWith("options-")) Panels.AppOptionsOf(v.Substring(8)); else if (v == "hub") Panels.Hub(b, b.Anchor("hub") ?? b.Anchor("media")); else if (v == "control") Panels.Control(b, b.Anchor("control")); else if (v == "weather") Panels.WeatherPanel(b, b.Anchor("weather")); else if (v == "panel") Panels.Side(b); else if (v == "desktop") Panels.Desktop(new POINT { X = Mon.All().First(x => x.Primary).Rc.Left + 700, Y = 300 }); else if (v == "menu") Panels.BarMenu(b); else if (v == "tray") Panels.TrayPanel(b, b.Anchor("tray") ?? b.Anchor("control")); else if (v == "system") Panels.SystemMenu(b, b.Anchor("system")); else OpenSettings(v == "settings" ? "Themes" : v);
             }
         }
         public static void OpenSide() { var b = Bars.FirstOrDefault(x => x.Mon.Primary && x.Menu) ?? Bars.First(x => x.Mon.Primary); Panels.Side(b); }

@@ -24,7 +24,16 @@ namespace Moonbar
         [PreserveSig] int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, IntPtr fd, int f); [PreserveSig] int GetIDList(out IntPtr p); void SetIDList(IntPtr p);
         [PreserveSig] int GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
         [PreserveSig] int GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
-        [PreserveSig] int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        [PreserveSig] int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n); void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetHotkey(out short k); void SetHotkey(short k); void GetShowCmd(out int c); void SetShowCmd(int c); [PreserveSig] int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i);
+    }
+    /// The recent, frequent and pinned items Windows keeps for each app. Undocumented, so everything that uses it copes without.
+    [ComImport, Guid("e9c5ef8d-fd41-4f72-ba87-eb03bad5817c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAutomaticDestinations
+    {
+        [PreserveSig] int Initialize([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string link, [MarshalAs(UnmanagedType.LPWStr)] string x); [PreserveSig] int HasList(out int has);
+        [PreserveSig] int GetList(int kind, uint n, uint flags, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int AddUsagePoint([MarshalAs(UnmanagedType.IUnknown)] object o);
+        [PreserveSig] int PinItem([MarshalAs(UnmanagedType.IUnknown)] object o, int at); [PreserveSig] int GetPinIndex([MarshalAs(UnmanagedType.IUnknown)] object o, out int at); [PreserveSig] int RemoveDestination([MarshalAs(UnmanagedType.IUnknown)] object o);
     }
     [ComImport, Guid("3c594f9f-9f30-47a1-979a-c9e83d3d0a06"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     interface IApplicationDocumentLists { [PreserveSig] int SetAppID([MarshalAs(UnmanagedType.LPWStr)] string id); [PreserveSig] int GetList(int kind, uint n, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object o); }
@@ -34,7 +43,7 @@ namespace Moonbar
     interface IApplicationActivationManager { [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string id, [MarshalAs(UnmanagedType.LPWStr)] string args, int o, out uint pid); [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string id, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint pid); }
 
     /// One line of an app's jump list: a shortcut the app offers, or a file it opened.
-    class Jump { public string Group, Name, File = "", Exe = "", Args = "", Dir = ""; }
+    class Jump { public string Group, Name, File = "", Exe = "", Args = "", Dir = "", IconFile = ""; public int IconAt; public bool Task, Kept, Pinned; public object Raw; public System.Windows.Media.ImageSource Img; public string Key { get { return Name + "|" + File + "|" + Args; } } }
 
     /// What Windows itself knows and offers about an installed app.
     static class ShellApps
@@ -89,34 +98,70 @@ namespace Moonbar
         static Jump Link(object o, string group)
         {
             var l = o as IShellLinkW; if (l == null) return null; var k = new PROPERTYKEY { fmtid = Model, pid = 6 }; PROPVARIANT v; var ps = o as IPropertyStore;
-            if (ps != null && ps.GetValue(ref k, out v) == 0) { bool line = v.vt == 11 && ((int)v.p & 0xFFFF) != 0; N.PropVariantClear(ref v); if (line) return null; }
+            if (ps != null && ps.GetValue(ref k, out v) == 0) { bool line = v.vt == 11 && ((int)v.p & 0xFFFF) != 0; N.PropVariantClear(ref v); if (line) return new Jump { Group = group, Name = "" }; }
             var p = new StringBuilder(1024); var a = new StringBuilder(4096); var d = new StringBuilder(1024); l.GetPath(p, 1024, IntPtr.Zero, 0); l.GetArguments(a, 4096); l.GetWorkingDirectory(d, 1024); var given = Text(o, Model, 20); // packaged apps keep the arguments here
             var n = Text(o, Titles, 2); if (n.StartsWith("@")) { var s = new StringBuilder(512); n = SHLoadIndirectString(n, s, 512, IntPtr.Zero) == 0 ? s.ToString() : ""; } if (n == "") n = Path.GetFileNameWithoutExtension(p.ToString()); if (n == "" || n.StartsWith("ms-resource")) return null;
-            return new Jump { Group = group, Name = n, Exe = Environment.ExpandEnvironmentVariables(p.ToString()), Args = a.Length > 0 ? a.ToString() : given, Dir = Environment.ExpandEnvironmentVariables(d.ToString()) };
+            var ic = new StringBuilder(1024); int at; l.GetIconLocation(ic, 1024, out at); return new Jump { Raw = o, IconFile = Environment.ExpandEnvironmentVariables(ic.ToString()), IconAt = at, Group = group, Name = n, Exe = Environment.ExpandEnvironmentVariables(p.ToString()), Args = a.Length > 0 ? a.ToString() : given, Dir = Environment.ExpandEnvironmentVariables(d.ToString()) };
         }
         static Jump FileOf(object o, string group)
         {
             var i = o as IShellItem; if (i == null) { var j = Link(o, group); if (j != null && j.Args == "") j.File = j.Exe; return j; }
-            IntPtr s; if (i.GetDisplayName(0x80058000, out s) != 0) return null; var f = DeviceTheme.Take(s); return new Jump { Group = group, Name = Path.GetFileName(f) == "" ? f : Path.GetFileName(f), File = f };
+            IntPtr s; string f, n = i.GetDisplayName(0, out s) == 0 ? DeviceTheme.Take(s) : ""; if (i.GetDisplayName(0x80058000, out s) == 0) f = DeviceTheme.Take(s); else if (i.GetDisplayName(0x80028000, out s) == 0) f = "shell:" + DeviceTheme.Take(s); else return null; // the second kind is a place such as This PC
+            return new Jump { Raw = o, Group = group, Name = n != "" ? n : f, File = f };
+        }
+        static IAutomaticDestinations Kept(string id) { var a = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("f0ae1542-f497-484b-a175-a20db09144ba"))) as IAutomaticDestinations; return a != null && a.Initialize(id, null, null) == 0 ? a : null; }
+        /// Kind 0 is what the person pinned to the list, 1 recent, 2 frequent.
+        static List<Jump> KeptList(string id, int kind, uint n, string group)
+        {
+            var l = new List<Jump>(); var a = Kept(id); object o; Guid g = typeof(IObjectArray).GUID; if (a == null || a.GetList(kind, n, 1, ref g, out o) != 0 || o == null) return null; uint c; ((IObjectArray)o).GetCount(out c); Guid any = new Guid("00000000-0000-0000-c000-000000000046");
+            for (uint i = 0; i < c; i++) { object x; if (((IObjectArray)o).GetAt(i, ref any, out x) != 0) continue; var j = FileOf(x, group); if (j != null && j.Name != "") { j.Kept = true; j.Pinned = kind == 0; l.Add(j); } } return l;
         }
         static IEnumerable<Jump> Documents(string id, int kind, string group)
         {
-            var l = new List<Jump>(); try
+            var l = new List<Jump>(); try { var k = KeptList(id, kind == 1 ? 2 : 1, 24, group); if (k != null) return k; } catch (Exception e) { Store.Log("kept items: " + e.Message); }
+            try
             {
                 var d = (IApplicationDocumentLists)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("86bec222-30f2-47e0-9f25-60d11cd75c28"))); d.SetAppID(id); object o; Guid g = typeof(IObjectArray).GUID; if (d.GetList(kind, 6, ref g, out o) != 0) return l;
                 var a = (IObjectArray)o; uint n; a.GetCount(out n); Guid any = new Guid("00000000-0000-0000-c000-000000000046"); for (uint i = 0; i < n; i++) { object x; if (a.GetAt(i, ref any, out x) == 0) { var j = FileOf(x, group); if (j != null) l.Add(j); } }
             }
             catch (Exception e) { Store.Log("recent files: " + e.Message); } return l;
         }
-        /// The same shortcuts and recent files Windows lists for this app.
+        /// What Windows lists for this app, in its order: pinned items, then the app's own groups or its recent files, then tasks.
         public static List<Jump> Jumps(string id)
+        {
+            var all = Listed(id); var pins = new List<Jump>(); try { pins = KeptList(id, 0, 30, "Pinned") ?? pins; } catch (Exception e) { Store.Log("pinned items: " + e.Message); }
+            var seen = new HashSet<string>(pins.Select(j => j.Key)); int room = Math.Max(0, 10 - pins.Count); var l = pins.Concat(all.Where(j => !j.Task && j.Name != "" && seen.Add(j.Key)).Take(room)).Concat(all.Where(j => j.Task)).ToList();
+            foreach (var j in l) if (j.Name != "") j.Img = Picture(j); return l;
+        }
+        /// Pins an item to the app's list, takes the pin out, or removes the item from the list.
+        public static void Change(string id, Jump j, bool remove, Action done)
+        {
+            Side(delegate
+            {
+                var a = Kept(id); var x = (j.Pinned ? KeptList(id, 0, 30, "") : j.Kept ? KeptList(id, 1, 40, "").Concat(KeptList(id, 2, 40, "")) : Listed(id)).FirstOrDefault(y => y.Key == j.Key); if (a == null || x == null) return;
+                int hr = remove ? a.RemoveDestination(x.Raw) : a.PinItem(x.Raw, j.Pinned ? -2 : -1); if (hr != 0) Store.Log("list change: " + hr.ToString("X")); App.Ui(done);
+            });
+        }
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHDefExtractIcon(string f, int i, uint flags, out IntPtr big, IntPtr small, uint size);
+        [DllImport("user32")] static extern bool DestroyIcon(IntPtr h);
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Windows.Media.ImageSource> pictures = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Windows.Media.ImageSource>();
+        static System.Windows.Media.ImageSource Picture(Jump j)
+        {
+            var key = j.File != "" ? j.File : j.IconFile + "," + j.IconAt; if (key == ",0") return null; System.Windows.Media.ImageSource s; if (pictures.TryGetValue(key, out s)) return s; if (pictures.Count > 400) pictures.Clear();
+            if (j.File != "") s = Icons.Load(j.File, 32);
+            else if (File.Exists(j.IconFile)) { IntPtr h; if (SHDefExtractIcon(j.IconFile, j.IconAt, 0, out h, IntPtr.Zero, 32) == 0 && h != IntPtr.Zero) try { var b = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(h, System.Windows.Int32Rect.Empty, System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions()); b.Freeze(); s = b; } catch { } finally { DestroyIcon(h); } }
+            if (s != null) pictures[key] = s; return s;
+        }
+        /// The id a taskbar shortcut carries, if any.
+        public static string LinkId(string lnk) { try { return Text(Store_(lnk), Model, 5); } catch { return ""; } }
+        static List<Jump> Listed(string id)
         {
             var l = new List<Jump>(); var f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations", Hash(id) + ".customDestinations-ms"); bool own = false;
             try
             {
                 if (File.Exists(f))
                 {
-                    var b = File.ReadAllBytes(f); int at = 12, groups = b.Length >= 12 ? BitConverter.ToInt32(b, 4) : 0; Func<int> next = delegate { int v = BitConverter.ToInt32(b, at); at += 4; return v; }; var late = new List<Jump>();
+                    var b = File.ReadAllBytes(f); int at = 12, groups = b.Length >= 12 ? BitConverter.ToInt32(b, 4) : 0; own = groups > 0; Func<int> next = delegate { int v = BitConverter.ToInt32(b, at); at += 4; return v; }; var late = new List<Jump>();
                     for (int g = 0; g < groups && at + 8 <= b.Length; g++)
                     {
                         int kind = next(); string name = "Tasks";
@@ -127,7 +172,7 @@ namespace Moonbar
                             int n = next(), took = 0; for (int i = 0; i < n; i++)
                             {
                                 var clsid = new byte[16]; Array.Copy(b, at, clsid, 0, 16); at += 16; var rest = new byte[b.Length - at]; Array.Copy(b, at, rest, 0, rest.Length); var st = SHCreateMemStream(rest, rest.Length); var o = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid))); if (((IPersistStream)o).Load(st) != 0) return l;
-                                var pos = Marshal.AllocHGlobal(8); st.Seek(0, 1, pos); at += (int)Marshal.ReadInt64(pos); Marshal.FreeHGlobal(pos); var j = kind == 2 ? Link(o, name) : Link(o, name) ?? FileOf(o, name); if (j != null && (kind == 2 || took++ < 6)) (kind == 2 ? late : l).Add(j);
+                                var pos = Marshal.AllocHGlobal(8); st.Seek(0, 1, pos); at += (int)Marshal.ReadInt64(pos); Marshal.FreeHGlobal(pos); var j = kind == 2 ? Link(o, name) : Link(o, name) ?? FileOf(o, name); if (j != null && (kind == 2 || took++ < 10)) { j.Task = kind == 2; (kind == 2 ? late : l).Add(j); }
                             }
                         }
                         if (at + 4 > b.Length || (uint)next() != 0xBABFFBABu) break;
@@ -136,7 +181,7 @@ namespace Moonbar
                 }
             }
             catch (Exception e) { Store.Log("jump list " + id + ": " + e.Message); }
-            if (!own) l.InsertRange(0, Documents(id, 0, "Recent")); return l;
+            if (!own) { bool places = id == "Microsoft.Windows.Explorer"; l.InsertRange(0, Documents(id, places ? 1 : 0, places ? "Frequent" : "Recent")); } return l;
         }
         public static void Open(string id, Jump j)
         {

@@ -69,6 +69,23 @@ namespace Moonbar
                 guard.Start();
             }
         }
+        /// Windows can switch its taskbar's auto-hide off again, for example in its settings or on a touch laptop. The hidden
+        /// taskbar then still takes its space, which leaves a gap above this bar.
+        public static void Tuck() { if (!hiding || peeking || Tray.Real() == IntPtr.Zero || (GetState() & 1) != 0) return; Store.Log("the Windows taskbar took its space back; hiding it again"); SetState(1); HideNow(); }
+        /// Whether another app really shows a bar of its own in the space kept free on this side of the screen.
+        public static bool Used(Mon m, bool top)
+        {
+            var gap = top ? new RECT(m.Rc.Left, m.Rc.Top, m.Rc.Right, m.Work.Top) : new RECT(m.Rc.Left, m.Work.Bottom, m.Rc.Right, m.Rc.Bottom); uint me = (uint)Process.GetCurrentProcess().Id; bool used = false;
+            N.EnumWindows(delegate(IntPtr h, IntPtr x)
+            {
+                RECT r; uint pid; if (!N.IsWindowVisible(h) || !N.GetWindowRect(h, out r)) return true; int tall = r.Bottom - r.Top; // some apps draw their bar just beside the space they were given
+                if (tall < 8 || tall > 200 || r.Top < gap.Top - tall - 4 || r.Bottom > gap.Bottom + tall + 4 || Math.Min(r.Right, gap.Right) - Math.Max(r.Left, gap.Left) < m.Rc.W / 4) return true;
+                N.GetWindowThreadProcessId(h, out pid); int cloak; if (pid == me || (DwmGetWindowAttribute(h, 14, out cloak, 4) == 0 && cloak != 0)) return true; var c = N.Class(h); if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return true;
+                if (!used) Store.Log("the space beside the bar belongs to " + Path.GetFileName(N.ProcessPath(pid))); used = true; return false;
+            }, IntPtr.Zero);
+            return used;
+        }
+        [DllImport("dwmapi")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
         static void HideNow() { foreach (var h in Bars()) if (N.IsWindowVisible(h)) HideOne(h); }
         static void HideOne(IntPtr h)
         {
@@ -116,6 +133,7 @@ namespace Moonbar
         public void Set(Mon m, bool top, int px)
         {
             var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d); d.hWnd = hwnd; d.uCallbackMessage = Msg;
+            if (px <= 0) { Remove(); return; }
             if (!on) { Tray.AppBar(0, ref d); on = true; } // refused only when it is registered already
             d.uEdge = top ? 1 : 3;
             d.rc = top ? new RECT(m.Rc.Left, m.Rc.Top, m.Rc.Right, m.Rc.Top + px) : new RECT(m.Rc.Left, m.Rc.Bottom - px, m.Rc.Right, m.Rc.Bottom);

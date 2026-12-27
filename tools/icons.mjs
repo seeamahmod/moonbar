@@ -1,7 +1,7 @@
 // Extracts the Nucleo icons Moonbar uses into assets/icons.txt (name <TAB> svg body).
 import fs from 'fs'; import os from 'os';
 const names = `gear magnifier volume-up volume-xmark wifi battery-full music media-play media-pause media-next
-media-previous calendar chevron-left chevron-right moon sun power-off bell grid-2 trash pin xmark check lock palette monitor
+media-previous circle-minus calendar chevron-left chevron-right moon sun power-off bell grid-2 trash pin xmark check lock palette monitor
 arrow-down arrow-up sliders cloud cloud-showers cloud-snow cloud-bolt cloud-fog sun-cloud moon-cloud folder refresh image window
 microchip hard-drive stopwatch target camera accessibility color-palette-2 brightness-increase contrast paintbrush speaker sleeping-time list-checkbox inbox copy circle-info globe grid-layout gauge bolt
 sidebar-right-3 droplet wind location plus minus door-open house download clock layers eye-slash chevron-up wifi-off keyboard shield arrow-rotate-anticlockwise`.split(/\s+/);

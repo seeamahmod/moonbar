@@ -81,12 +81,12 @@ namespace Moonbar
     static partial class Panels
     {
         // ---- menus -------------------------------------------------------
-        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More, Stay; public Action Held; }
+        class MI { public string Text, Icon; public Action Do; public ImageSource Img; public bool More, Stay, Off; public Action Held, Pin; public string PinTip; public Func<List<MI>> Alt; }
         static MI Line() { return new MI(); }
         static MI It(string icon, string text, Action a) { return new MI { Icon = icon, Text = text, Do = a }; }
         static void Menu(BarWindow b, FrameworkElement a, string kind, IEnumerable<MI> items, double width = 232, POINT? at = null)
         {
-            Flyout.Show(b, a, kind, width, f => { var s = Rows(f.T, items, delegate { f.Shut(); }); f.ContentRendered += delegate { s.Focus(); }; return s; }, b.Menu, false, at, false, 15); // items inset by 6 with corners of 9 follow the menu's own curve
+            Flyout.Show(b, a, kind, width, f => { var s = Rows(f.T, items, delegate { f.Shut(); }); f.ContentRendered += delegate { s.Focus(); }; return new ScrollViewer { Content = s, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, MaxHeight = Math.Max(300, b.Mon.Rc.H / b.Mon.Dpi / Store.S.PanelScale() - 190) }; }, b.Menu, false, at, false, 15); // items inset by 6 with corners of 9 follow the menu's own curve
         }
         static StackPanel Rows(Theme t, IEnumerable<MI> items, Action<MI> chosen)
         {
@@ -95,19 +95,68 @@ namespace Moonbar
                 {
                     var it = i; if (it.Text == null) { s.Children.Add(new Border { Height = 1, Background = C.B(t.Line), Margin = new Thickness(8, 5, 8, 5) }); continue; }
                     if (it.Do == null) { var h = U.Tx(t, it.Text, 12, true, true); h.Margin = new Thickness(11, 6, 11, 5); s.Children.Add(h); continue; }
-                    FrameworkElement ic = it.Img != null ? (FrameworkElement)new Image { Source = it.Img, Width = 18, Height = 18 } : it.Icon != null ? new Ico(it.Icon, 16, t.Text, t.Accent) : null;
-                    var tx = U.Tx(t, it.Text, 13); tx.Margin = new Thickness(ic == null ? 2 : 10, 0, 0, 0); var g = new DockPanel(); if (ic != null) g.Children.Add(ic); if (it.More) { var ch = new Ico("chevron-right", 13, t.Muted); DockPanel.SetDock(ch, Dock.Right); g.Children.Add(ch); } g.Children.Add(tx);
-                    var tap = new Tap(t, g, delegate { chosen(it); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); tap.Held = it.Held; U.Named(tap, it.Text); s.Children.Add(tap);
+                    FrameworkElement ic = it.Img != null ? (FrameworkElement)new Image { Source = it.Img, Width = 18, Height = 18 } : it.Icon != null ? new Ico(it.Icon, 16, t.Text, t.Accent) { Margin = new Thickness(1, 0, 1, 0) } : null;
+                    var tx = U.Tx(t, it.Text, 13); tx.Margin = new Thickness(ic == null ? 2 : 10, 0, 0, 0); var g = new DockPanel(); if (ic != null) g.Children.Add(ic); if (it.More) { var ch = new Ico("chevron-right", 13, t.Muted); DockPanel.SetDock(ch, Dock.Right); g.Children.Add(ch); } Tap keep = null; if (it.Pin != null) { keep = U.Tip(new Tap(t, new Ico("pin", 13, t.Text), it.Pin) { Padding = new Thickness(5), Margin = new Thickness(4, -5, -4, -5), Opacity = 0, Focusable = false }, t, it.PinTip); DockPanel.SetDock(keep, Dock.Right); g.Children.Add(keep); } g.Children.Add(tx);
+                    var tap = new Tap(t, g, delegate { chosen(it); it.Do(); }) { Padding = new Thickness(10, 7, 10, 7) }; if (t.Radius >= 8) tap.Rad = new CornerRadius(9); tap.Held = it.Held; U.Named(tap, it.Text); if (it.Off) { tap.IsEnabled = false; tap.Opacity = .4; }
+                    if (keep != null) { tap.MouseEnter += delegate { keep.Opacity = 1; }; tap.MouseLeave += delegate { keep.Opacity = 0; }; }
+                    if (it.Alt != null) { tap.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs e) { e.Handled = true; var f = Flyout.Open; if (f != null) Over(f, it.Alt()); }; tap.KeyDown += delegate(object o, KeyEventArgs e) { var f = Flyout.Open; if (e.Key != Key.Apps || f == null) return; e.Handled = true; Over(f, it.Alt(), 250, tap); }; } s.Children.Add(tap);
                 }
                 s.PreviewKeyDown += delegate(object o, KeyEventArgs e) { var el = Keyboard.FocusedElement as UIElement; if (el == s && (e.Key == Key.Down || e.Key == Key.Up)) { s.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.First : FocusNavigationDirection.Last)); e.Handled = true; return; } if (el != null && (e.Key == Key.Down || e.Key == Key.Up)) { el.MoveFocus(new TraversalRequest(e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous)); e.Handled = true; } };
                 return s;
         }
+        static int menus;
+        /// An app's right-click menu, as on the Windows taskbar: its own list first, then its name, the pin and closing. With Shift held, the window's own menu.
         public static void AppMenu(BarWindow b, FrameworkElement a, AppItem i)
         {
-            var l = new List<MI>(); foreach (var w in i.Wins.Take(8)) { var h = w; l.Add(new MI { Text = N.Title(h), Img = i.Icon, Do = delegate { AppTracker.Activate(h); } }); } if (l.Count > 0) l.Add(Line());
-            l.Add(It(i.Running ? "plus" : "window", i.Running ? "New window" : "Open", delegate { AppTracker.LaunchSoon(AppTracker.LaunchPath(i)); }));
-            if (i.Key != "bin") { l.Add(It("pin", i.Pin != null ? "Unpin from bar" : "Pin to bar", delegate { AppTracker.TogglePin(i); })); if (i.Pin != null) { l.Add(It("chevron-left", "Move left", delegate { AppTracker.Move(i, -1); })); l.Add(It("chevron-right", "Move right", delegate { AppTracker.Move(i, 1); })); } }
-            if (i.Running) { l.Add(Line()); l.Add(It("xmark", i.Wins.Count > 1 ? "Close all windows" : "Close window", delegate { foreach (var w in i.Wins) AppTracker.Close(w); })); } Menu(b, a, "app:" + i.Key, l, 250);
+            var kind = "app:" + i.Key; if (Flyout.Open != null && Flyout.Open.Kind == kind) { Flyout.CloseAny(); return; } int n = ++menus;
+            if (i.Key == "bin") { Menu(b, a, kind, new[] { It("window", "Open", delegate { AppTracker.LaunchSoon(AppTracker.LaunchPath(i)); }) }, 250); return; }
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) { Menu(b, a, kind, i.Running ? WindowOptions(i) : AppCommands(i, true), 250); return; }
+            var ids = AppTracker.Ids(i); ShellApps.Side(delegate // reading the list can wait on a slow disk, so the bar stays free
+            {
+                string id = ids.Count > 0 ? ids[0] : ""; var l = new List<Jump>(); foreach (var x in ids) { l = ShellApps.Jumps(x); if (l.Count > 0) { id = x; break; } }
+                App.Ui(delegate { if (n == menus) { menus++; ShowApp(b, a, i, kind, id, l); } });
+            });
+            Later(900, delegate { if (n == menus) { menus++; ShowApp(b, a, i, kind, "", new List<Jump>()); } });
+        }
+        static void ShowApp(BarWindow b, FrameworkElement a, AppItem i, string kind, string id, List<Jump> jumps)
+        {
+            var l = JumpRows(id, jumps, i.Icon, delegate { Flyout.CloseAny(); AppMenu(b, a, i); }); if (l.Count > 0) l.Add(Line()); var path = AppTracker.LaunchPath(i);
+            l.Add(new MI { Text = i.Name, Img = i.Icon, Do = delegate { AppTracker.LaunchSoon(path); }, Alt = () => AppCommands(i, false) });
+            l.Add(It("pin", i.Pin != null ? "Unpin from taskbar" : "Pin to taskbar", delegate { AppTracker.TogglePin(i); }));
+            if (i.Running) { var wins = i.Wins.ToList(); if (AppTracker.CanEnd) l.Add(It("circle-minus", "End task", delegate { AppTracker.End(wins); })); l.Add(It("xmark", wins.Count > 1 ? "Close all windows" : "Close window", delegate { foreach (var w in wins) AppTracker.Close(w); })); }
+            if (App.Preview) Store.Log("menu of " + i.Name + ": " + id + ", " + string.Join(" ", jumps.GroupBy(j => j.Group).Select(g => g.Key + " " + g.Count(j => j.Name != "") + "/" + g.Count(j => j.Img != null)))); Menu(b, a, kind, l, 290);
+        }
+        /// The lines of an app's list, under their headings.
+        static List<MI> JumpRows(string id, List<Jump> jumps, ImageSource icon, Action changed)
+        {
+            var l = new List<MI>(); string group = null; foreach (var x in jumps)
+            {
+                var j = x; if (j.Name == "") { if (l.Count > 0 && l[l.Count - 1].Do != null) l.Add(Line()); continue; } if (j.Group != group) { if (l.Count > 0 && l[l.Count - 1].Text == null) l.RemoveAt(l.Count - 1); l.Add(new MI { Text = group = j.Group }); }
+                var m = new MI { Text = j.Name, Img = j.Img ?? icon, Do = delegate { ShellApps.Open(id, j); } }; if (!j.Task)
+                {
+                    m.PinTip = j.Pinned ? "Unpin from this list" : "Pin to this list"; if (changed != null) m.Pin = delegate { ShellApps.Change(id, j, false, changed); };
+                    m.Alt = delegate
+                    {
+                        var o = new List<MI> { It("window", "Open", delegate { ShellApps.Open(id, j); }) }; if (changed != null) { o.Add(It("pin", m.PinTip, m.Pin)); if (j.Kept && !j.Pinned) o.Add(It("xmark", "Remove from this list", delegate { ShellApps.Change(id, j, true, changed); })); }
+                        if (File.Exists(j.File)) o.Add(It("folder", "Open file location", delegate { Reveal(j.File); })); if (File.Exists(j.File) || Directory.Exists(j.File)) o.Add(It("circle-info", "Properties", delegate { AppTracker.Properties(j.File); })); return o;
+                    };
+                }
+                l.Add(m);
+            }
+            if (l.Count > 0 && l[l.Count - 1].Text == null) l.RemoveAt(l.Count - 1); return l;
+        }
+        /// What Windows offers for the app itself, behind a second right-click on its name.
+        static List<MI> AppCommands(AppItem i, bool pin)
+        {
+            var path = AppTracker.LaunchPath(i); var l = new List<MI> { It("window", "Open", delegate { AppTracker.LaunchSoon(path); }) }; bool file = File.Exists(path); var id = file ? "" : AppTracker.Ids(i).FirstOrDefault() ?? "";
+            if (file) { l.Add(It("shield", "Run as administrator", delegate { AppTracker.Admin(path); })); l.Add(It("folder", "Open file location", delegate { Reveal(path); })); } else if (id != "" && ShellApps.Verbs(id).Contains("runas")) l.Add(It("shield", "Run as administrator", delegate { ShellApps.Do(id, "runas"); }));
+            if (pin) l.Add(It("pin", i.Pin != null ? "Unpin from taskbar" : "Pin to taskbar", delegate { AppTracker.TogglePin(i); })); if (file) l.Add(It("circle-info", "Properties", delegate { AppTracker.Properties(path); })); return l;
+        }
+        static List<MI> WindowOptions(AppItem i)
+        {
+            var w = i.Wins.ToList(); if (w.Count > 1) return new List<MI> { It(null, "Cascade", delegate { AppTracker.Lay(w, 0); }), It(null, "Show windows stacked", delegate { AppTracker.Lay(w, 1); }), It(null, "Show windows side by side", delegate { AppTracker.Lay(w, 2); }), Line(), It(null, "Restore all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 9); }), It(null, "Minimize all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 6); }), Line(), It(null, "Close all windows", delegate { foreach (var x in w) AppTracker.Close(x); }) };
+            var h = w[0]; bool small = N.IsIconic(h), big = N.IsZoomed(h); int style = N.GetWindowLong(h, -16); Action<int> tell = c => { AppTracker.Activate(h); N.PostMessage(h, 0x112, (IntPtr)c, IntPtr.Zero); }; var l = new List<MI> { It("window", "Restore", delegate { N.ShowWindowAsync(h, 9); }), It(null, "Move", delegate { tell(0xF010); }), It(null, "Size", delegate { tell(0xF000); }), It("minus", "Minimize", delegate { N.ShowWindowAsync(h, 6); }), It(null, "Maximize", delegate { N.ShowWindowAsync(h, 3); }), Line(), It("xmark", "Close", delegate { AppTracker.Close(h); }) };
+            foreach (var x in l) x.Icon = null; l[0].Off = !small && !big; l[1].Off = small || big; l[2].Off = small || big || (style & 0x40000) == 0; l[3].Off = small || (style & 0x20000) == 0; l[4].Off = big || (style & 0x10000) == 0; return l;
         }
         public static void Windows(BarWindow b, FrameworkElement a, AppItem i) { Menu(b, a, "win:" + i.Key, new[] { new MI { Text = i.Name } }.Concat(i.Wins.Select(w => new MI { Text = N.Title(w), Img = i.Icon, Do = delegate { AppTracker.Activate(w); }, Held = delegate { Flyout.CloseAny(); Carry.Bring(w); } })), 320); }
         /// For the rare tray icon that Moonbar cannot pass clicks to. The Windows taskbar only comes back when asked for.
