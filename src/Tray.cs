@@ -85,7 +85,7 @@ namespace Moonbar
             try
             {
                 List<Choice> known; List<TrayIcon> had; lock (icons) { known = choices; had = icons.ToList(); } bool changed = false;
-                foreach (var i in had.Where(x => x.Found && x.Msg == 0 && !There(x.Wnd, x.Id, x.G))) lock (icons) changed |= icons.Remove(i);
+                foreach (var i in had.Where(x => x.Found && !There(x.Wnd, x.Id, x.G))) lock (icons) changed |= icons.Remove(i);
                 var have = new HashSet<string>(had.Select(x => x.Exe), StringComparer.OrdinalIgnoreCase); Dictionary<uint, List<IntPtr>> wins = null; int added = 0; var running = new Dictionary<string, List<uint>>(StringComparer.OrdinalIgnoreCase); foreach (var p in Process.GetProcesses()) using (p) { List<uint> l; if (!running.TryGetValue(p.ProcessName, out l)) running[p.ProcessName] = l = new List<uint>(); l.Add((uint)p.Id); }
                 foreach (var app in known.Where(c => c.Exe != "" && !have.Contains(c.Exe) && !c.Exe.EndsWith("\\explorer.exe", StringComparison.OrdinalIgnoreCase)).GroupBy(c => c.Exe, StringComparer.OrdinalIgnoreCase))
                 {
@@ -94,8 +94,9 @@ namespace Moonbar
                     foreach (var c in app)
                     {
                         IntPtr at = IntPtr.Zero; uint pid = 0; foreach (var p in pids) { List<IntPtr> l; if (at != IntPtr.Zero || !wins.TryGetValue(p, out l)) continue; at = c.G != Guid.Empty ? There(l[0], 0, c.G) ? l[0] : at : l.FirstOrDefault(h => There(h, c.Id, Guid.Empty)); pid = p; }
-                        if (at == IntPtr.Zero) continue; var i = new TrayIcon { Found = true, Wnd = at, Id = Math.Max(0, c.Id), G = c.G, Pid = pid, Exe = c.Exe, App = NameOf(c.Exe), Tip = c.Tip, Img = Snapshot(c.Name) ?? Icons.App(c.Exe, false) };
-                        lock (icons) { if (icons.Any(x => string.Equals(x.Exe, c.Exe, StringComparison.OrdinalIgnoreCase))) break; i.Promoted = IsPromoted(i); icons.Add(i); } changed = true; added++; break;
+                        if (at == IntPtr.Zero) continue; var i = new TrayIcon { Found = true, Wnd = at, Id = Math.Max(0, c.Id), G = c.G, Pid = pid, Exe = c.Exe, App = NameOf(c.Exe), Tip = c.Tip, Img = Snapshot(c.Name) ?? Icons.App(c.Exe, false) }; Recall(i);
+                        lock (icons) { if (icons.Any(x => string.Equals(x.Exe, c.Exe, StringComparison.OrdinalIgnoreCase) || (x.Found && x.Pid == pid))) break; // Windows may still list an older copy of the same program
+                            i.Promoted = IsPromoted(i); icons.Add(i); } changed = true; added++; break;
                     }
                 }
                 if (changed) { lock (icons) Version++; App.Ui(App.Changed); }
@@ -161,16 +162,29 @@ namespace Moonbar
             {
                 var i = icons.FirstOrDefault(x => (g != Guid.Empty && x.G == g) || (x.Wnd == wnd && x.Id == id));
                 if (what == 2) { if (i == null) return false; icons.Remove(i); Version++; return true; }
-                if (what == 4) { if (i != null && size >= 812) i.Ver = Marshal.ReadInt32(p, 808); return i != null; }
+                if (what == 4) { if (i != null && size >= 812) { i.Ver = Marshal.ReadInt32(p, 808); Learn(i); } return i != null; }
                 if (what != 0 && what != 1) return i != null;
                 bool fresh = i == null; if (fresh) { i = new TrayIcon(); icons.Add(i); }
                 if (wnd != IntPtr.Zero && wnd != i.Wnd) { i.Wnd = wnd; N.GetWindowThreadProcessId(wnd, out i.Pid); i.Exe = N.ProcessPath(i.Pid); i.App = NameOf(i.Exe); } i.Id = id; i.G = g;
-                if ((flags & 1) != 0) i.Msg = Marshal.ReadInt32(p, 24);
+                if ((flags & 1) != 0) { i.Msg = Marshal.ReadInt32(p, 24); Learn(i); }
                 if ((flags & 2) != 0) { var ic = new IntPtr(Marshal.ReadInt32(p, 28)); i.Img = ic == IntPtr.Zero ? null : Picture(ic); }
                 if ((flags & 4) != 0 && size >= 288) { var s = Marshal.PtrToStringUni(p + 32, 128); int z = s.IndexOf('\0'); i.Tip = (z < 0 ? s : s.Substring(0, z)).Trim(); }
                 if ((flags & 8) != 0 && size >= 296 && (Marshal.ReadInt32(p, 292) & 1) != 0) i.Hidden = (Marshal.ReadInt32(p, 288) & 1) != 0;
                 if (fresh || what == 0) i.Promoted = IsPromoted(i); Version++; return true;
             }
+        }
+        // An app says only once, when it adds its icon, how it wants to hear about clicks. If it did so before Moonbar was running, what it said last time still holds.
+        static string CallKey(string exe, int id) { return Path.GetFileName(exe).ToLowerInvariant() + "|" + id + "|"; }
+        static void Learn(TrayIcon i)
+        {
+            if (i.G != Guid.Empty || i.Msg == 0 || i.Exe == "") return; string k = CallKey(i.Exe, i.Id), v = k + i.Msg + "|" + i.Ver, app = Path.GetFileName(i.Exe).ToLowerInvariant() + "|";
+            App.Ui(delegate { var l = Store.S.TrayCalls; if (l.Contains(v)) return; l.RemoveAll(x => x.StartsWith(k)); foreach (var old in l.Where(x => x.StartsWith(app)).Reverse().Skip(3).ToList()) l.Remove(old); l.Add(v); Store.Save(); }); // some apps use a new number every run
+        }
+        static void Recall(TrayIcon i)
+        {
+            if (i.G != Guid.Empty) return; string f = Path.GetFileName(i.Exe).ToLowerInvariant(); List<string> l; try { l = Store.S.TrayCalls.ToList(); } catch (Exception) { return; } // being changed: the next look will do
+            var v = l.LastOrDefault(x => x.StartsWith(CallKey(i.Exe, i.Id))) ?? l.LastOrDefault(x => x.StartsWith(f + "|")); if (v == null && (f == "dnplayer.exe" || f == "dnmultiplayerex.exe")) v = f + "|8192|40345|0"; // LDPlayer never adds its icon again when asked
+            if (v == null) return; var p = v.Split('|'); int m, ver; if (p.Length == 4 && int.TryParse(p[2], out m) && int.TryParse(p[3], out ver)) { i.Msg = m; i.Ver = ver; }
         }
         class Choice { public string Exe, Tip, Name; public int Id; public Guid G; public bool On; }
         static List<Choice> choices = new List<Choice>();
@@ -222,11 +236,11 @@ namespace Moonbar
             {
                 var l = StartMenu.Apps.Where(x => x.Name.StartsWith("NVIDIA ", StringComparison.OrdinalIgnoreCase)).ToList(); var a = l.FirstOrDefault(x => x.Name.EndsWith(right ? "Control Panel" : " App", StringComparison.OrdinalIgnoreCase)) ?? l.FirstOrDefault(); if (a != null) { AppTracker.Launch("shell:AppsFolder\\" + a.Path); return; }
             }
-            if (i.Msg == 0) { WinTaskbar.Peek(); return; }
+            if (i.Msg == 0) { Panels.TrayMenu(i); return; }
             AllowSetForegroundWindow(i.Pid); POINT at; N.GetCursorPos(out at); bool sent = true;
             Action<int> say = m => { sent &= i.Ver >= 4 ? N.PostMessage(i.Wnd, i.Msg, (IntPtr)((at.Y & 0xFFFF) << 16 | (at.X & 0xFFFF)), (IntPtr)(i.Id << 16 | m)) : N.PostMessage(i.Wnd, i.Msg, (IntPtr)i.Id, (IntPtr)m); };
             say(0x200); if (right) { say(0x204); say(0x205); if (i.Ver >= 3) say(0x7B); } else { say(twice ? 0x203 : 0x201); say(0x202); if (i.Ver >= 3 && !twice) say(0x400); }
-            if (!sent) { Store.Log("tray click refused by " + i.Label); WinTaskbar.Peek(); } // apps running as administrator accept clicks only from Windows
+            if (!sent) { Store.Log("tray click refused by " + i.Label); Panels.TrayMenu(i); } // apps running as administrator accept clicks only from Windows
         }
         public static void Dump() { foreach (var i in Shown()) Store.Log("tray: " + i.App + " | version " + i.Ver + " | clickable " + (i.Msg != 0) + (i.Found ? " | found" : "") + " | " + (i.Promoted ? "on the bar" : "behind the arrow")); }
     }

@@ -50,11 +50,11 @@ namespace Moonbar
 
         public static void Apply(Theme t)
         {
-            SaveOriginal();
+            if (Store.S.ThemeMode) SaveOriginal();
             try
             {
                 if (Store.S.ThemeMode) { SetMode(t.Dark); SetAccent(t.Accent); Broadcast(); }
-                else RestoreRegistry();
+                else if (Store.S.Original.Saved) { RestoreRegistry(); Store.S.Original = new Original(); Store.Save(); } // once; from here on the colours are the user's own
             }
             catch (Exception e) { Store.Log(e); }
             Borders.Refresh();
@@ -94,7 +94,7 @@ namespace Moonbar
             var o = Store.S.Original; if (!o.Saved || o.Registry == null) return;
             foreach (var kv in o.Registry)
             {
-                var p = kv.Key.Split('|');
+                var p = kv.Key.Split('|'); if (p[1] == "ColorPrevalence" || p[1] == "EnableTransparency") continue; // Moonbar never changes these, so a change was the user's
                 using (var k = Registry.CurrentUser.CreateSubKey(p[0]))
                     if (kv.Value == "") k.DeleteValue(p[1], false);
                     else if (kv.Value[0] == 'b') k.SetValue(p[1], Convert.FromBase64String(kv.Value.Substring(1)), RegistryValueKind.Binary);

@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.2.0")]
 
 namespace Moonbar
 {
@@ -42,8 +42,8 @@ namespace Moonbar
             if (args.Length > 1 && args[0] == "--watch") { Watchdog.Run(int.Parse(args[1])); return; }
             if (args.Length > 0 && args[0] == "--restore") { Send("quit"); Thread.Sleep(800); WinTaskbar.Restore(); if (Store.S.Original.Saved) DeviceTheme.Restore(); return; }
             string cmd = args.Length > 1 && args[0] == "--do" ? args[1] : args.Length > 0 && args[0] == "--quit" ? "quit" : args.Contains("--boot") ? "" : Store.First ? "open:welcome" : "open:settings";
-            if (args.Length > 3 && args[0] == "--demo") { Preview = Demo.On = true; Demo.Fill(); DemoRun(args[1], args[2], args[3], args.Length > 4 ? args[4] : ""); return; }
-            if (args.Length > 1 && args[0] == "--preview") { Preview = true; if (args.Length > 3) Store.S.DockScale = double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture); if (args.Length > 4) Badges.Sample = args[4]; PreviewRun(args[1], args.Length > 2 ? args[2].Split(',') : null); return; }
+            if (args.Length > 3 && args[0] == "--demo") { SetErrorMode(3); Preview = Demo.On = true; Demo.Fill(); DemoRun(args[1], args[2], args[3], args.Length > 4 ? args[4] : ""); return; }
+            if (args.Length > 1 && args[0] == "--preview") { SetErrorMode(3); Preview = true; if (args.Length > 3) Store.S.DockScale = double.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture); if (args.Length > 4) Badges.Sample = args[4]; PreviewRun(args[1], args.Length > 2 ? args[2].Split(',') : null); return; }
             bool mine; var mutex = new Mutex(true, "Local\\MoonbarOne", out mine);
             if (!mine) { if (cmd != "") Send(cmd); return; }
             if (cmd == "quit") return;
@@ -53,7 +53,7 @@ namespace Moonbar
             // Signing out or shutting down leaves the taskbar hidden on purpose, so it stays hidden at the next sign-in.
             app.SessionEnding += delegate { quitting = true; Watchdog.Bye(); Store.Save(); };
             app.Startup += delegate { Begin(cmd); };
-            app.Run(); GC.KeepAlive(mutex);
+            app.Run(); GC.KeepAlive(mutex); End();
         }
         static void Send(string s)
         {
@@ -177,11 +177,17 @@ namespace Moonbar
             for (int i = 0; i < px.Length; i += 4 * 37) { int mx = Math.Max(px[i], Math.Max(px[i + 1], px[i + 2])), mn = Math.Min(px[i], Math.Min(px[i + 1], px[i + 2])); double s = (mx - mn) * (mx / 255.0 + .3); if (s > best) { best = s; c = Color.FromRgb(px[i + 2], px[i + 1], px[i]); } }
             int top = Math.Max((int)c.R, Math.Max((int)c.G, (int)c.B)); if (best < 20) return "#8C93A3"; double k = 235.0 / Math.Max(1, top); c = Color.FromRgb((byte)Math.Min(255, c.R * k), (byte)Math.Min(255, c.G * k), (byte)Math.Min(255, c.B * k)); if (C.Lum(c) < .15) c = C.Mix(c, Colors.White, .3); return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2");
         }
+        [DllImport("kernel32")] static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32")] static extern bool TerminateProcess(IntPtr p, uint code);
+        [DllImport("kernel32")] static extern uint SetErrorMode(uint m);
+        /// Every way out ends here, once all is saved. In an orderly exit Windows can still call our hooks after .NET has
+        /// gone, which shows an "Application Error" box (0xc0020001), and it can wait many seconds on other programs.
+        static void End() { TerminateProcess(GetCurrentProcess(), 0); }
         public static void Quit()
         {
             if (quitting) return; quitting = true; Watchdog.Bye(); WinKey.Set(false); try { foreach (var b in Bars) b.Discard(); Bars.Clear(); } catch (Exception e) { Store.Log(e); }
             WinTaskbar.Restore(); DeviceTheme.Restore(); DeviceTheme.Told.WaitOne(1500); // let open windows hear about the colours
-            Process.GetCurrentProcess().Kill(); // everything is saved and restored; an orderly exit can wait many seconds on other programs
+            End();
         }
         public static ImageSource IconImage() { try { using (var s = typeof(App).Assembly.GetManifestResourceStream("moonbar.ico")) { var f = BitmapFrame.Create(s, BitmapCreateOptions.None, BitmapCacheOption.OnLoad); return f; } } catch { return null; } }
 
@@ -194,7 +200,7 @@ namespace Moonbar
                 Badges.Poll(); AppTracker.Start(); Audio.Poll(); Stats.Poll(); NowPlaying.Poll(); Weather.Poll(); StartMenu.Load(); var jobs = new Queue<Action>(); string[] kinds = { "", "start", "hub", "control", "weather", "panel", "desktop" }; var ask = Environment.GetCommandLineArgs().FirstOrDefault(x => x.StartsWith("kinds=")); if (ask != null) kinds = ask.Substring(6).Split(','); if (Environment.GetCommandLineArgs().Contains("grid")) s.StartView = "Grid";
                 foreach (var t in Theme.All.Where(x => only == null || only.Contains(x.Id))) { var id = t.Id; jobs.Enqueue(delegate { Flyout.CloseAny(); s.Theme = id; Backdrops.CheckChanged(); BuildBars(); }); foreach (var k in kinds) { var kind = k; if (kind != "" && id != "glass-dark" && id != "glass-light" && id != "gate-day" && id != "gate-night" && kind != "control") continue; jobs.Enqueue(delegate { if (kind.StartsWith("options-")) Run("open:start"); if (kind != "") Run("open:" + kind); }); jobs.Enqueue(delegate { Stats.Poll(); Changed(); if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick(); }); jobs.Enqueue(delegate { Shot(dir, ask != null ? id + "-" + kind : null); Panels.Popped = null; Flyout.CloseAny(); }); } }
                 jobs.Enqueue(delegate { Current.Shutdown(); }); int wait = 0; var d = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) }; d.Tick += delegate { if (wait++ < 20) return; if (jobs.Count > 0) jobs.Dequeue()(); }; d.Start();
-            }; app.Run();
+            }; app.Run(); End();
         }
         static void DemoRun(string dir, string dark, string light, string only)
         {
@@ -208,7 +214,7 @@ namespace Moonbar
                     jobs.Enqueue(delegate { if (c.Desktop) Run("open:welcome"); if (c.Panel != null) Run("open:" + c.Panel); if (c.Hover >= 0) Bars.First(b => !b.Menu).PointAt(c.Hover); Changed(); }); jobs.Enqueue(delegate { }); jobs.Enqueue(delegate { if (Flyout.Open != null && Flyout.Open.Tick != null) Flyout.Open.Tick(); }); jobs.Enqueue(delegate { Shot(dir, c.Name); });
                 }
                 jobs.Enqueue(delegate { Current.Shutdown(); }); int wait = 0; var d = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; d.Tick += delegate { if (wait++ < 24) return; if (jobs.Count > 0) jobs.Dequeue()(); }; d.Start();
-            }; app.Run();
+            }; app.Run(); End();
         }
         static void Shot(string dir, string name = null)
         {

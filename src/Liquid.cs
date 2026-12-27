@@ -69,12 +69,12 @@ namespace Moonbar
             public void Step() { var c = clock; if (c == null) return; if (!c.IsRunning) c.Start(); double t = c.Elapsed.TotalMilliseconds; if (going) { Form = from * Math.Max(0, 1 - t / 130); return; } t = Math.Min(1, t / 300); Form = 1 - (1 - t) * (1 - t) * (1 - t); if (t >= 1) clock = null; }
         }
 
-        public static BitmapSource Make(Backdrop b, Rect at, double scale, double radius, Theme t, bool lit, Feel feel, ref Lens lens, bool ease, bool own = false, bool pictures = false)
+        public static BitmapSource Make(Backdrop b, Rect at, double scale, double radius, Theme t, bool lit, Feel feel, ref Lens lens, bool ease, bool own = false, bool pictures = false, bool keep = false)
         {
             int w = (int)Math.Round(at.Width), h = (int)Math.Round(at.Height); if (w < 4 || h < 4) return null; double step = b.Step, ox = (at.X - b.Area.Left) / step, oy = (at.Y - b.Area.Top) / step;
             var L = lens; if (L == null || !L.Fits(w, h, t.Dark, lit, scale, radius)) { if (L == null || !own) L = new Lens(); L.Shape(w, h, scale, radius, step, t.Dark, lit); lens = L; }
-            double lift, shade; Color mood; double a = Tint(b, ox, oy, w / step, h / step, t, L.Big, pictures, out lift, out shade, out mood); if (ease) feel.Step();
-            if (feel.A < 0 || !ease) { feel.A = a; feel.Lift = lift; feel.Shade = shade; feel.Mood = mood; feel.Settled = feel.Form >= 1; }
+            double lift = feel.Lift, shade = feel.Shade, a = feel.A; Color mood = feel.Mood; if (!keep) a = Tint(b, ox, oy, w / step, h / step, t, L.Big, pictures, out lift, out shade, out mood); if (ease) feel.Step();
+            if (keep) { } else if (feel.A < 0 || !ease) { feel.A = a; feel.Lift = lift; feel.Shade = shade; feel.Mood = mood; feel.Settled = feel.Form >= 1; }
             else { feel.Settled = feel.Form >= 1 && Math.Abs(a - feel.A) + Math.Abs(lift - feel.Lift) + Math.Abs(shade - feel.Shade) * .2 < .012; feel.A += (a - feel.A) * .22; feel.Lift += (lift - feel.Lift) * .22; feel.Shade += (shade - feel.Shade) * .22; feel.Mood = C.Mix(feel.Mood, mood, .22); }
             bool stark = Access.Stark; var tint = lit ? Colors.White : stark ? (t.Dark ? Colors.Black : Colors.White) : C.Mix(t.Tint, Colors.White, feel.Lift); float form = (float)feel.Form, full = (float)(lit ? .88 : feel.A) * form, clear = (float)(1 - .16 * (1 - L.Big)) * form, tb = tint.B, tg = tint.G, tr = tint.R, rich = 1 + .35f * form; if (stark || Access.Solid) clear = form; byte[] o = ease || own ? L.Out : new byte[w * h * 4], far = b.Far, near = b.Near; int bw = b.W, bh = b.H; float inv = (float)(1 / step), fx = (float)ox, fy = (float)oy;
             System.Threading.Tasks.Parallel.For(0, h, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 3 }, delegate(int y)

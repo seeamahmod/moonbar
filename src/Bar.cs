@@ -72,7 +72,7 @@ namespace Moonbar
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             pic.Opacity = 1; if (Press != null) { Press(); return; } Flyout.CloseAny(); var w = Item.Wins;
-            if (w.Count == 0) { Hop(2); AppTracker.Launch(AppTracker.LaunchPath(Item)); }
+            if (w.Count == 0) { Hop(2); AppTracker.LaunchSoon(AppTracker.LaunchPath(Item)); }
             else if (w.Count == 1) { if (w[0] == AppTracker.Foreground && !N.IsIconic(w[0])) N.ShowWindowAsync(w[0], 6); else AppTracker.Activate(w[0]); }
             else Panels.Windows(bar, this, Item);
         }
@@ -83,7 +83,7 @@ namespace Moonbar
             return delegate { var w = Item.Wins; if (w.Count == 1) { Flyout.CloseAny(); Carry.Bring(w[0]); } else if (w.Count > 1 && (Flyout.Open == null || Flyout.Open.Kind != "win:" + Item.Key)) { Panels.Windows(bar, this, Item); Carry.Watch(Flyout.Open); } };
         }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { if (Press != null) return; Panels.AppMenu(bar, this, Item); e.Handled = true; }
-        protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle && Press == null) { Hop(1); AppTracker.Launch(AppTracker.LaunchPath(Item)); } base.OnMouseDown(e); }
+        protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle && Press == null) { Hop(1); AppTracker.LaunchSoon(AppTracker.LaunchPath(Item)); } base.OnMouseDown(e); }
     }
 
     class BarWindow : Window
@@ -191,16 +191,18 @@ namespace Moonbar
         public IEnumerable<FrameworkElement> AppRow { get { return strip == null ? new FrameworkElement[0] : strip.Children.OfType<FrameworkElement>().ToArray(); } }
         /// Back to normal size at once, so a drag starts from a steady row.
         public void Calm() { mouseX = double.NaN; foreach (var b in ends.Concat(AppRow.OfType<AppButton>())) b.Apply(1); UpdateLayout(); }
-        void Tick() { if (ticking) return; ticking = true; CompositionTarget.Rendering += Frame; }
+        TimeSpan drawn;
+        void Tick() { if (ticking) return; ticking = true; drawn = TimeSpan.Zero; CompositionTarget.Rendering += Frame; }
         /// Grows the icons as if the pointer were on the nth app.
         public void PointAt(int n) { var b = (FrameworkElement)strip.Children[n]; mouseX = b.TranslatePoint(new Point(b.ActualWidth / 2, 0), this).X; if (!ticking) { ticking = true; CompositionTarget.Rendering += Frame; } }
         void Frame(object s, EventArgs e)
         {
             if (zone == null) { CompositionTarget.Rendering -= Frame; ticking = false; return; }
+            var now = ((RenderingEventArgs)e).RenderingTime; if (now == drawn) return; double gone = drawn == TimeSpan.Zero ? 14 : Math.Min(60, (now - drawn).TotalMilliseconds), step = 1 - Math.Exp(-gone / 28); drawn = now; // by the clock, so a busy PC doesn't slow it down
             bool mac = T.Layout == BarLayout.Mac, moving = false; double reach = (T.Icon + (mac ? 13 : 14)) * (T.Retro ? 1.2 : 3.1) * Sc, max = mac ? .75 : T.Retro ? .2 : .95;
             foreach (var b in ends.Concat(strip == null ? new AppButton[0] : strip.Children.OfType<AppButton>()))
             {
-                double d = double.IsNaN(mouseX) || !b.IsVisible ? reach : Math.Abs(mouseX - b.TranslatePoint(new Point(b.ActualWidth / 2, 0), this).X), want = d >= reach ? 1 : 1 + max * (Math.Cos(d / reach * Math.PI) + 1) / 2, v = b.Cur + (want - b.Cur) * .28;
+                double d = double.IsNaN(mouseX) || !b.IsVisible ? reach : Math.Abs(mouseX - b.TranslatePoint(new Point(b.ActualWidth / 2, 0), this).X), want = d >= reach ? 1 : 1 + max * (Math.Cos(d / reach * Math.PI) + 1) / 2, v = b.Cur + (want - b.Cur) * step;
                 if (Math.Abs(want - v) < .004) v = want; else moving = true; if (v != b.Cur) b.Apply(v);
             }
             if (!moving) { CompositionTarget.Rendering -= Frame; ticking = false; }
@@ -242,17 +244,17 @@ namespace Moonbar
         FrameworkElement DiskChip() { return Gauge(() => Stats.DiskUsed, () => (Stats.DiskFreeGb < 1 ? Math.Round(Stats.DiskFreeGb * 1024) + " MB" : Math.Round(Stats.DiskFreeGb) + " GB") + " free", "Space left on the Windows drive", "ms-settings:storagesense"); }
         FrameworkElement Gauge(Func<double> val, Func<string> text, string tip, string open)
         {
-            var ring = new Ring(T); var m = U.Tx(T, "", 12.5, true); m.Margin = new Thickness(7, 0, 0, 0); var b = Chip(null, U.Row(ring, m), tip, delegate { AppTracker.Launch(open); });
+            var ring = new Ring(T); var m = U.Tx(T, "", 12.5, true); m.Margin = new Thickness(7, 0, 0, 0); var b = Chip(null, U.Row(ring, m), tip, delegate { AppTracker.LaunchSoon(open); });
             ups.Add(delegate { double v = Math.Round(val(), 2); if (v != ring.V) { ring.V = v; ring.InvalidateVisual(); } m.Text = text(); }); return b;
         }
         FrameworkElement CpuChip()
         {
-            var c = U.Tx(T, "", 12.5, true); c.Margin = new Thickness(6, 0, 7, 0); c.MinWidth = 28; var sp = new Spark(T); var b = Chip(null, U.Row(new Ico("microchip", 16, T.Muted), c, sp), "Processor load. Click for Task Manager", delegate { AppTracker.Launch("taskmgr.exe"); });
+            var c = U.Tx(T, "", 12.5, true); c.Margin = new Thickness(6, 0, 7, 0); c.MinWidth = 28; var sp = new Spark(T); var b = Chip(null, U.Row(new Ico("microchip", 16, T.Muted), c, sp), "Processor load. Click for Task Manager", delegate { AppTracker.LaunchSoon("taskmgr.exe"); });
             ups.Add(delegate { c.Text = Math.Round(Stats.Cpu * 100) + "%"; sp.InvalidateVisual(); }); return b;
         }
         FrameworkElement NetChip()
         {
-            var d = U.Tx(T, "", Menu ? 13 : 11.5); var u = U.Tx(T, "", Menu ? 13 : 11.5); d.MinWidth = u.MinWidth = Menu ? 62 : 56; d.Margin = new Thickness(4, 0, 6, 0); u.Margin = new Thickness(4, 0, 0, 0); var b = Chip(null, U.Row(new Ico("arrow-down", 12, T.Accent), d, new Ico("arrow-up", 12, T.Accent2), u), "Network speed", delegate { AppTracker.Launch("ms-settings:network-status"); });
+            var d = U.Tx(T, "", Menu ? 13 : 11.5); var u = U.Tx(T, "", Menu ? 13 : 11.5); d.MinWidth = u.MinWidth = Menu ? 62 : 56; d.Margin = new Thickness(4, 0, 6, 0); u.Margin = new Thickness(4, 0, 0, 0); var b = Chip(null, U.Row(new Ico("arrow-down", 12, T.Accent), d, new Ico("arrow-up", 12, T.Accent2), u), "Network speed", delegate { AppTracker.LaunchSoon("ms-settings:network-status"); });
             ups.Add(delegate { d.Text = Stats.Rate(Stats.Down); u.Text = Stats.Rate(Stats.Up); }); return b;
         }
 
@@ -322,7 +324,7 @@ namespace Moonbar
         }
         FrameworkElement Dock()
         {
-            var g = new Grid(); g.Children.Add(new GlassPanel(T, back) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom, Shadow = 10, Own = true, Pictures = true }); Light_(g);
+            var g = new Grid { MinHeight = Math.Ceiling(Math.Max(T.Height, T.Icon * 1.75 + 19)) }; g.Children.Add(new GlassPanel(T, back) { Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom, Shadow = 10, Own = true, Pictures = true }); Light_(g);
             var bin = new AppButton(this, T, new AppItem { Key = "bin", Name = "Recycle Bin", Icon = Icons.App("shell:RecycleBinFolder", false), Pin = new Pin { Name = "Recycle Bin", Launch = "shell:RecycleBinFolder" } }); ends.Add(bin);
             var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(11, 0, 11, 0), VerticalAlignment = VerticalAlignment.Bottom }; if (Store.S.ShowStart) r.Children.Add(StartButton()); if (Store.S.ShowSearch) r.Children.Add(SearchButton()); if (Store.S.Shows("apps")) r.Children.Add(Apps()); r.Children.Add(Divider()); r.Children.Add(bin); g.Children.Add(Swell(r)); return g;
         }

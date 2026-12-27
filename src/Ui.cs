@@ -167,14 +167,15 @@ namespace Moonbar
     /// Five bars that follow the loudness of whatever is playing.
     public class Wave : FrameworkElement
     {
-        public Theme T; readonly double[] v = new double[5]; double t; DispatcherTimer tm;
+        public Theme T; readonly double[] v = new double[5]; double t; string drawn = ""; DispatcherTimer tm;
         public Wave(Theme th) { T = th; Width = 22; Height = 14; VerticalAlignment = VerticalAlignment.Center; tm = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(66) }; tm.Tick += delegate { Step(); }; IsVisibleChanged += delegate { Run(); }; Unloaded += delegate { tm.Stop(); }; }
         public void Run() { if (NowPlaying.Playing && IsVisible) tm.Start(); }
         void Step()
         {
             double p = NowPlaying.Playing ? Math.Pow(Audio.Peak(), .7) : 0; t += .5; bool still = true;
             for (int i = 0; i < 5; i++) { double k = p * (.45 + .55 * Math.Abs(Math.Sin(t * (1 + i * .37) + i * 1.9))); v[i] += (k - v[i]) * .5; if (v[i] > .02) still = false; }
-            InvalidateVisual(); if (!NowPlaying.Playing && still) tm.Stop();
+            var now = string.Join(",", v.Select(x => (int)Math.Round(Math.Max(3, x * Height) * 2))); if (now != drawn) { drawn = now; InvalidateVisual(); } // silence costs nothing
+            if (!NowPlaying.Playing && still) tm.Stop();
         }
         protected override void OnRender(DrawingContext dc) { for (int i = 0; i < 5; i++) { double h = Math.Max(3, v[i] * Height); dc.DrawRoundedRectangle(C.B(T.Accent), null, new Rect(i * 4.5, (Height - h) / 2, 2.6, h), 1.3, 1.3); } }
     }

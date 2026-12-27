@@ -99,9 +99,9 @@ namespace Moonbar
         static void CheckPeek()
         {
             if ((DateTime.Now - peekFrom).TotalSeconds < 4) return;
-            POINT p; N.GetCursorPos(out p);
+            POINT p; N.GetCursorPos(out p); var pop = N.FindWindow("TopLevelWindowForOverflowXamlIsland", null); bool more = pop != IntPtr.Zero && N.IsWindowVisible(pop); // its panel of hidden icons is open
             foreach (var m in Mon.All())
-                if (p.X >= m.Rc.Left && p.X < m.Rc.Right && p.Y > m.Rc.Bottom - 380 * m.Dpi && p.Y <= m.Rc.Bottom) return;
+                if (p.X >= m.Rc.Left && p.X < m.Rc.Right && p.Y > m.Rc.Bottom - (more ? 380 : 60) * m.Dpi && p.Y <= m.Rc.Bottom) return;
             peeking = false; HideNow();
             if (PeekChanged != null) PeekChanged();
         }
@@ -196,21 +196,20 @@ namespace Moonbar
     /// Lets a tap of the Windows key open Moonbar's launcher. Never swallows a key, so Win+anything still works.
     static class WinKey
     {
-        static N.HookProc proc; static IntPtr hook; static bool down, other;
+        static N.HookProc proc; static IntPtr hook; static bool down, other; static volatile bool on_; static bool started;
         public static Action Tapped;
         public static void Set(bool on)
         {
-            if (on == (hook != IntPtr.Zero)) return;
-            if (!on) { N.UnhookWindowsHookEx(hook); hook = IntPtr.Zero; return; }
+            on_ = on; if (!on || started) return; started = true;
             proc = delegate(int code, IntPtr w, IntPtr l)
             {
-                if (code >= 0)
+                if (code >= 0 && on_)
                 {
                     var k = (KBDLL)Marshal.PtrToStructure(l, typeof(KBDLL)); int m = (int)w;
                     bool injected = (k.flags & 0x10) != 0 && k.vkCode == 0xE8, win = k.vkCode == 0x5B || k.vkCode == 0x5C;
                     if (!injected)
                     {
-                        if (m == 0x100 || m == 0x104) { if (win) { if (!down) { down = true; other = false; } } else other = true; }
+                        if (m == 0x100 || m == 0x104) { if (win) { if (!down || N.GetAsyncKeyState(k.vkCode) >= 0) { down = true; other = false; } } else other = true; }
                         else if (win && down)
                         {
                             down = false;
@@ -224,7 +223,8 @@ namespace Moonbar
                 }
                 return N.CallNextHookEx(hook, code, w, l);
             };
-            hook = N.SetWindowsHookEx(13, proc, N.GetModuleHandle(null), 0);
+            // On its own thread, so typing never waits for a busy interface, and Windows never drops the hook for being slow.
+            var t = new System.Threading.Thread(delegate() { hook = N.SetWindowsHookEx(13, proc, N.GetModuleHandle(null), 0); Dispatcher.Run(); }) { IsBackground = true, Priority = System.Threading.ThreadPriority.AboveNormal }; t.Start();
         }
     }
 }

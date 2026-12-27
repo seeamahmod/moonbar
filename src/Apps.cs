@@ -114,6 +114,8 @@ namespace Moonbar
         }
         public static void Close(IntPtr h) { N.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
         public static string LaunchPath(AppItem i) { return i.Pin != null ? i.Pin.Launch : i.Aumid != "" ? "shell:AppsFolder\\" + i.Aumid : i.Exe; }
+        /// Starts an app without holding up the bar: Windows can take a second or more over it.
+        public static void LaunchSoon(string path) { var t = new System.Threading.Thread(() => Launch(path)) { IsBackground = true }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); }
         public static bool Launch(string path, string args = "")
         {
             try

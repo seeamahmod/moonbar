@@ -136,15 +136,15 @@ namespace Moonbar
             if (verbs.Contains("openfilelocation")) l.Add(It("folder", "Open file location", delegate { ShellApps.Do(id, "openfilelocation"); }));
             if (ShellApps.Packaged(id))
             {
-                var family = id.Substring(0, id.IndexOf('!')); l.Add(It("gear", "App settings", delegate { AppTracker.Launch("ms-settings:appsfeatures-app?" + family); }));
-                if (ShellApps.FromStore(id)) l.Add(It("star", "Rate and review", delegate { AppTracker.Launch("ms-windows-store://review/?PFN=" + family); }));
+                var family = id.Substring(0, id.IndexOf('!')); l.Add(It("gear", "App settings", delegate { AppTracker.LaunchSoon("ms-settings:appsfeatures-app?" + family); }));
+                if (ShellApps.FromStore(id)) l.Add(It("star", "Rate and review", delegate { AppTracker.LaunchSoon("ms-windows-store://review/?PFN=" + family); }));
             }
             if (verbs.Contains("uninstall")) l.Add(ShellApps.Packaged(id) ? Keep(It("trash", "Uninstall", delegate { var f = Flyout.Open; if (f != null) Over(f, new List<MI> { new MI { Text = "Uninstall " + a.Name + " and its data?" }, It("trash", "Uninstall", delegate { ShellApps.Do(id, "uninstall"); }), Keep(It("xmark", "Cancel", delegate { })) }, 290); })) : It("trash", "Uninstall", delegate { ShellApps.Do(id, "uninstall"); }));
             return l;
         }
         /// For checks: opens an app's options without a pointer, and writes them to the log.
         public static void AppOptionsOf(string name) { var f = Flyout.Open; var a = StartMenu.Apps.FirstOrDefault(x => x.Name == name); if (f == null || a == null) { Store.Log("no app " + name); return; } var w = Stopwatch.StartNew(); var l = AppOptions(a, delegate { }); Store.Log("options of " + name + " in " + w.ElapsedMilliseconds + " ms: " + ShellApps.Verbs(a.Path).Count + " commands, " + l.Count(x => x.Do != null) + " lines"); Over(f, l); }
-        static void OpenApp(StartApp a) { AppTracker.Launch(ShellApps.Folder(a.Path)); }
+        static void OpenApp(StartApp a) { AppTracker.LaunchSoon(ShellApps.Folder(a.Path)); }
         static void Reveal(string file) { Process.Start("explorer.exe", "/select,\"" + file + "\""); }
 
         public static void Start(BarWindow b, FrameworkElement a)
@@ -154,11 +154,11 @@ namespace Moonbar
                 var t = f.T; double inner = width - 72; int across = Math.Max(4, (int)(inner / 94)); double cell = Math.Floor(inner / across); var round = new CornerRadius(Math.Min(10, t.Radius));
                 var s = new DockPanel { Height = Math.Min(800, b.Mon.Rc.H / b.Mon.Dpi / Store.S.PanelScale() - 200) }; var q = U.Input(t, "Search for apps, settings, and documents", 14.5);
                 var bar = new DockPanel(); bar.Children.Add(U.M(new Ico("magnifier", 17, t.Accent), 4, 0, 12)); bar.Children.Add(q); var card = new Border { Background = C.B(t.Soft), BorderBrush = C.B(t.Line), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(t.Radius < 8 ? t.Radius : 18), Padding = new Thickness(10, 8, 10, 8), Child = bar };
-                var phone = IcoBtn(t, "mobile", "Phone Link", 18, delegate { f.Shut(); AppTracker.Launch("ms-phone:"); }); phone.Margin = new Thickness(12, 0, 0, 0); var top = U.M(U.Split(card, phone), 24, 18, 20, 6); DockPanel.SetDock(top, Dock.Top); s.Children.Add(top);
+                var phone = IcoBtn(t, "mobile", "Phone Link", 18, delegate { f.Shut(); AppTracker.LaunchSoon("ms-phone:"); }); phone.Margin = new Thickness(12, 0, 0, 0); var top = U.M(U.Split(card, phone), 24, 18, 20, 6); DockPanel.SetDock(top, Dock.Top); s.Children.Add(top);
 
                 // the account and power, along the bottom
                 bool demo = Demo.On; var pic = demo ? null : StartData.Picture; FrameworkElement face = pic != null ? (FrameworkElement)new System.Windows.Shapes.Ellipse { Width = 32, Height = 32, Fill = new ImageBrush(pic) { Stretch = Stretch.UniformToFill } } : new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = C.B(t.Hover), Child = new Ico("user", 17, t.Text, t.Accent) };
-                Tap who = null; who = U.Named(new Tap(t, U.Row(face, U.M(U.Tx(t, demo ? "Moonbar" : StartData.UserName, 13), 12)), delegate { Over(f, new List<MI> { It("user", "Account settings", delegate { AppTracker.Launch("ms-settings:yourinfo"); }), Line(), It("lock", "Lock", delegate { N.LockWorkStation(); }), It("door-open", "Sign out", delegate { Shell("/l"); }) }, 220, who); }) { Padding = new Thickness(8, 6, 12, 6), Rad = round, HorizontalAlignment = HorizontalAlignment.Left }, "Account");
+                Tap who = null; who = U.Named(new Tap(t, U.Row(face, U.M(U.Tx(t, demo ? "Moonbar" : StartData.UserName, 13), 12)), delegate { Over(f, new List<MI> { It("user", "Account settings", delegate { AppTracker.LaunchSoon("ms-settings:yourinfo"); }), Line(), It("lock", "Lock", delegate { N.LockWorkStation(); }), It("door-open", "Sign out", delegate { Shell("/l"); }) }, 220, who); }) { Padding = new Thickness(8, 6, 12, 6), Rad = round, HorizontalAlignment = HorizontalAlignment.Left }, "Account");
                 Tap pw = null; pw = IcoBtn(t, "power-off", "Power", 18, delegate { Over(f, PowerItems().ToList(), 190, pw); }); pw.VerticalAlignment = VerticalAlignment.Center;
                 var foot = new Border { BorderBrush = C.B(t.Line), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(28, 9, 32, 10), Child = U.Split(who, pw) }; DockPanel.SetDock(foot, Dock.Bottom); s.Children.Add(foot);
 
@@ -171,8 +171,8 @@ namespace Moonbar
                 Func<StartApp, UIElement> row = x => { var l = line(icon(x, 26), x.Name, x.New ? "New" : "", true, delegate { f.Shut(); OpenApp(x); }, inner); menu(l, x); return l; };
                 Func<RecentFile, double, UIElement> file = (x, w) =>
                 {
-                    var im = new Image { Source = x.Icon, Width = 32, Height = 32 }; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); var l = line(im, x.Name, StartData.Ago(x.When), false, delegate { f.Shut(); AppTracker.Launch(x.Path); }, w);
-                    l.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs ev) { ev.Handled = true; var m = new List<MI> { It("window", "Open", delegate { AppTracker.Launch(x.Path); }), It("folder", "Open file location", delegate { Reveal(x.Path); }) }; if (x.Link != null) m.Add(Keep(It("xmark", "Remove from list", delegate { try { File.Delete(x.Link); } catch (Exception e) { Store.Log(e); } StartData.Recent.Remove(x); fill(); }))); Over(f, m); }; return l;
+                    var im = new Image { Source = x.Icon, Width = 32, Height = 32 }; RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality); var l = line(im, x.Name, StartData.Ago(x.When), false, delegate { f.Shut(); AppTracker.LaunchSoon(x.Path); }, w);
+                    l.MouseRightButtonUp += delegate(object o, MouseButtonEventArgs ev) { ev.Handled = true; var m = new List<MI> { It("window", "Open", delegate { AppTracker.LaunchSoon(x.Path); }), It("folder", "Open file location", delegate { Reveal(x.Path); }) }; if (x.Link != null) m.Add(Keep(It("xmark", "Remove from list", delegate { try { File.Delete(x.Link); } catch (Exception e) { Store.Log(e); } StartData.Recent.Remove(x); fill(); }))); Over(f, m); }; return l;
                 };
                 Action<string, UIElement> head = (n, more) => { var h = U.Tx(t, n, 13.5, true); h.Margin = new Thickness(8, 0, 0, 0); var g = U.M(U.Split(h, more ?? new Border()), 0, body.Children.Count == 0 ? 8 : 22, 0, 8); body.Children.Add(g); };
                 Func<string, string, Action, Tap> link = (n, ic, go) => { Tap x = null; x = U.Named(new Tap(t, U.Row(U.Tx(t, n, 12.5), U.M(new Ico(ic, 12, t.Muted), 9)), go) { Padding = new Thickness(10, 5, 10, 5), Rad = round }, n); return x; };
@@ -185,7 +185,7 @@ namespace Moonbar
                     var set = StartData.Settings.Where(x => x.IndexOf(term, StringComparison.CurrentCultureIgnoreCase) >= 0).OrderBy(x => x.StartsWith(term, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1).Take(5).ToList();
                     if (set.Count > 0) { head("Settings", null); foreach (var x in set) { var n = x; Action go = delegate { StartData.OpenSetting(n); }; if (enter == null) enter = go; body.Children.Add(line(new Ico("gear", 20, t.Text, t.Accent), n, "", false, delegate { f.Shut(); go(); }, inner)); } }
                     if (found.Count > 0 && foundFor == term) { head("Documents", null); var w = new WrapPanel(); foreach (var x in found) w.Children.Add(file(x, Math.Floor(inner / 2))); body.Children.Add(w); }
-                    Action web = delegate { AppTracker.Launch("https://www.google.com/search?q=" + Uri.EscapeDataString(term)); }; if (enter == null) enter = web; body.Children.Add(U.M(line(new Ico("globe", 20, t.Text, t.Accent), "Search the web for \u201C" + term + "\u201D", "", false, delegate { f.Shut(); web(); }, inner), 0, 14));
+                    Action web = delegate { AppTracker.LaunchSoon("https://www.google.com/search?q=" + Uri.EscapeDataString(term)); }; if (enter == null) enter = web; body.Children.Add(U.M(line(new Ico("globe", 20, t.Text, t.Accent), "Search the web for \u201C" + term + "\u201D", "", false, delegate { f.Shut(); web(); }, inner), 0, 14));
                 };
                 Action home = delegate
                 {

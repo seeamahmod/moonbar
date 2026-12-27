@@ -209,6 +209,28 @@ namespace Moonbar
             if (Back == null || Back.Img == null || r.Width < 1) return null; var A = Back.Area;
             return new ImageBrush(Back.Img) { Stretch = Stretch.Fill, TileMode = TileMode.None, ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, Viewbox = new Rect((r.X - A.Left) / A.W, (r.Y + dy - A.Top) / A.H, r.Width / A.W, r.Height / A.H) };
         }
+        // A long piece on a still background, like the Dock: away from its ends the glass at a given place on the screen looks the same however long
+        // the piece is. That middle is made once for the whole width of the screen, and only the ends are made again while the piece grows.
+        BitmapSource middle, headPic, tailPic; string middleOf = ""; Backdrop middleOn; double middleFor, middleY, headAt = double.NaN, tailAt = double.NaN; int end; Liquid.Lens endLens;
+        bool Long(double w, double h)
+        {
+            if (!Own || Flat || Lit || ready != null || Feel.Form < 1) return false; double k = Exact(); int tall = (int)Math.Round(last.Height), e = Math.Max(tall, (int)Math.Ceiling(Math.Max(Radius, 27) * k * 2)) + 4; if (tall < 4 || last.Width < e * 2) return false;
+            string key = tall + "," + e + "," + k + "," + Radius + "," + T.Id + "," + Store.S.Glass + "," + Access.Solid + Access.Stark;
+            if (middle == null || middleOn != Back || middleOf != key || Math.Abs(last.Y - middleY) > 2 || Math.Abs(last.Width / middleFor - 1) > .4)
+            {
+                Liquid.Lens l = null, whole = null; Liquid.Make(Back, last, k, Radius, T, false, Feel, ref whole, false, false, Pictures); // how strong the tint must be here
+                middle = Liquid.Make(Back, new Rect(Back.Area.Left - e, last.Y, Back.Area.W + e * 2, last.Height), k, Radius, T, false, Feel, ref l, false, false, Pictures, true); middleOn = Back; middleOf = key; middleFor = last.Width; middleY = last.Y; end = e; headAt = tailAt = double.NaN;
+            }
+            if (headAt != last.X) { headPic = End(last.X, k); headAt = last.X; } if (tailAt != last.Right) { tailPic = End(last.Right - end, k); tailAt = last.Right; } return middle != null && headPic != null && tailPic != null;
+        }
+        /// Pixels per unit here. Measured positions are whole pixels, too coarse to work it out from.
+        double Exact() { var v = PresentationSource.FromVisual(this); return v == null ? 1 : Math.Round(TransformToAncestor(v.RootVisual).TransformBounds(new Rect(0, 0, 1000, 1)).Width / 1000 * Zoom(), 4); }
+        BitmapSource End(double x, double k) { return Liquid.Make(Back, new Rect(x, middleY, end, last.Height), k, Radius, T, false, Feel, ref endLens, false, true, Pictures, true); }
+        void DrawLong(DrawingContext dc, double w, double h)
+        {   // the parts overlap by two pixels where they are the same, so no seam shows
+            double k = Exact(), e = end / k, half = e / 2, lap = 1 / k; dc.PushClip(new RectangleGeometry(new Rect(half - lap, 0, w - e + lap * 2, h))); dc.DrawImage(middle, new Rect((Back.Area.Left - end - last.X) / k, 0, middle.PixelWidth / k, h)); dc.Pop();
+            dc.PushClip(new RectangleGeometry(new Rect(0, 0, half + lap, h))); dc.DrawImage(headPic, new Rect(0, 0, e, h)); dc.Pop(); dc.PushClip(new RectangleGeometry(new Rect(w - half - lap, 0, half + lap, h))); dc.DrawImage(tailPic, new Rect(w - e, 0, e, h)); dc.Pop();
+        }
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight; if (w < 2 || h < 2) return; var r = new Rect(0, 0, w, h); double q = Math.Min(Radius, h / 2);
@@ -217,13 +239,14 @@ namespace Moonbar
                 dc.DrawRectangle(C.B(T.Tint), null, r); Bevel(dc, r, Sunken); return;
             }
             last = Px(); BitmapSource pane = null; double deep = 1; var dusk = Colors.Black; bool liquid = Back != null && Back.Near != null;
-            if (liquid) { pane = ready != null && readyAt == last ? ready : Liquid.Make(Back, last, last.Width / w, Radius, T, Lit, Feel, ref Lens, false, Own, Pictures); if (pane == null) return; deep = Feel.Shade * Feel.Form; dusk = C.Mix(Colors.Black, Feel.Mood, .22); }
+            if (liquid && Long(w, h)) { deep = Feel.Shade * Feel.Form; dusk = C.Mix(Colors.Black, Feel.Mood, .22); }
+            else if (liquid) { pane = ready != null && readyAt == last ? ready : Liquid.Make(Back, last, last.Width / w, Radius, T, Lit, Feel, ref Lens, false, Own, Pictures); if (pane == null) return; deep = Feel.Shade * Feel.Form; dusk = C.Mix(Colors.Black, Feel.Mood, .22); }
             if (Shadow > 0 && !Flat)
                 for (int i = 1; i <= 7; i++) { double e = Shadow * i / 7; dc.DrawRoundedRectangle(C.B(C.A(dusk, deep * (T.Dark ? .055 : liquid ? .034 : .026) * (1.15 - i / 7.0))), null, new Rect(-e, -e * .55, w + e * 2, h + e * 1.7), q + e, q + e); }
             if (T.Neon) for (int i = 4; i > 0; i--) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(T.Accent, .09)), i * 3.2), r, q, q);
             if (liquid)
             {
-                if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10 * Feel.Form)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); dc.DrawImage(pane, r);
+                if (!T.Dark) dc.DrawRoundedRectangle(null, new Pen(C.B(C.A(Colors.Black, .10 * Feel.Form)), 1), new Rect(-.5, -.5, w + 1, h + 1), q + .5, q + .5); if (pane != null) dc.DrawImage(pane, r); else DrawLong(dc, w, h);
                 if (Access.Stark) dc.DrawRoundedRectangle(null, new Pen(C.B(T.Dark ? Colors.White : Colors.Black), 1.5), new Rect(.75, .75, w - 1.5, h - 1.5), Math.Max(0, q - .75), Math.Max(0, q - .75)); return;
             }
             if (T.Blur)

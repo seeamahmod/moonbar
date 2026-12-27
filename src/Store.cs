@@ -51,6 +51,7 @@ namespace Moonbar
         public double Lon { get; set; }
         public List<string> AppOrder { get; set; }    // app icons as dragged into place
         public List<string> TrayOrder { get; set; }
+        public List<string> TrayCalls { get; set; }   // how each app wants to hear about clicks on its tray icon
         public List<string> TrayShown { get; set; }   // tray icons dragged onto the bar, or behind the arrow; the rest follow Windows
         public List<string> TrayHidden { get; set; }
         public bool PinsImported { get; set; }
@@ -66,7 +67,7 @@ namespace Moonbar
         public bool Shows(string id) { return !Hidden.Contains(id); }
         public void Repair()
         {
-            if (AppOrder == null) AppOrder = new List<string>(); if (TrayOrder == null) TrayOrder = new List<string>(); if (TrayShown == null) TrayShown = new List<string>(); if (TrayHidden == null) TrayHidden = new List<string>(); if (Pins == null) Pins = new List<Pin>(); if (Todos == null) Todos = new List<Todo>(); if (Original == null) Original = new Original(); if (Hidden == null) Hidden = new List<string>(); if (Order == null) Order = new List<string>();
+            if (AppOrder == null) AppOrder = new List<string>(); if (TrayOrder == null) TrayOrder = new List<string>(); if (TrayCalls == null) TrayCalls = new List<string>(); if (TrayShown == null) TrayShown = new List<string>(); if (TrayHidden == null) TrayHidden = new List<string>(); if (Pins == null) Pins = new List<Pin>(); if (Todos == null) Todos = new List<Todo>(); if (Original == null) Original = new Original(); if (Hidden == null) Hidden = new List<string>(); if (Order == null) Order = new List<string>();
             if (Widgets != null && Widgets.Count > 0 && !Widgets.Contains("tray")) Widgets.Insert(0, "tray"); // settings from before tray icons
             Order = Order.Where(o => AllItems.Contains(o)).Distinct().ToList(); foreach (var a in AllItems) if (!Order.Contains(a)) Order.Add(a);
             if (Widgets == null) Widgets = new List<string>(); if (WidgetsHidden == null) WidgetsHidden = new List<string>(); Widgets = Widgets.Where(o => AllWidgets.Contains(o)).Distinct().ToList(); foreach (var a in AllWidgets) if (!Widgets.Contains(a)) Widgets.Add(a);
@@ -78,7 +79,7 @@ namespace Moonbar
             ThemeMode = true; DesktopMenu = true; ThemeBorders = true;
             ShowStart = ShowSearch = ShowDate = Badges = true; Order = AllItems.ToList(); Hidden = new List<string> { "disk" }; Widgets = AllWidgets.ToList(); WidgetsHidden = new List<string>();
             Hour24 = System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains("H");
-            AppOrder = new List<string>(); TrayOrder = new List<string>(); TrayShown = new List<string>(); TrayHidden = new List<string>(); Place = ""; Pins = new List<Pin>(); Todos = new List<Todo>(); Original = new Original();
+            AppOrder = new List<string>(); TrayOrder = new List<string>(); TrayShown = new List<string>(); TrayCalls = new List<string>(); TrayHidden = new List<string>(); Place = ""; Pins = new List<Pin>(); Todos = new List<Todo>(); Original = new Original();
         }
     }
 

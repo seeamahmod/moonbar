@@ -123,6 +123,7 @@ namespace Moonbar
             using (var w = new WebClient { Encoding = System.Text.Encoding.UTF8 }) return new JavaScriptSerializer().DeserializeObject(w.DownloadString(url));
         }
         static string Num(double d) { return d.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture); }
+        static DateTime When(object o) { return DateTime.Parse((string)o, System.Globalization.CultureInfo.InvariantCulture); }
         static double D(object o) { return o == null ? 0 : Convert.ToDouble(o); }
 
         public static void Find(string city, Action<string> done)
@@ -154,22 +155,23 @@ namespace Moonbar
                     var r = (Dictionary<string, object>)Get("https://api.open-meteo.com/v1/forecast?latitude=" + Num(Store.S.Lat) + "&longitude=" + Num(Store.S.Lon) +
                         "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=6");
                     var c = (Dictionary<string, object>)r["current"]; var h = (Dictionary<string, object>)r["hourly"]; var d = (Dictionary<string, object>)r["daily"];
-                    var hs = new List<Hour>(); var ds = new List<DayFc>(); DateTime now = DateTime.Parse((string)c["time"]);
+                    var hs = new List<Hour>(); var ds = new List<DayFc>(); DateTime now = When(c["time"]);
                     var ht = (object[])h["time"];
                     for (int i = 0; i < ht.Length && hs.Count < 7; i++)
                     {
-                        var t = DateTime.Parse((string)ht[i]); if (t < now.AddMinutes(-59)) continue;
+                        var t = When(ht[i]); if (t < now.AddMinutes(-59)) continue;
                         if (hs.Count > 0 && (t - hs[hs.Count - 1].T).TotalHours < 2) continue;
                         hs.Add(new Hour { T = t, Temp = D(((object[])h["temperature_2m"])[i]), Code = (int)D(((object[])h["weather_code"])[i]), Day = D(((object[])h["is_day"])[i]) > 0 });
                     }
                     var dt = (object[])d["time"];
-                    for (int i = 0; i < dt.Length && i < 5; i++) ds.Add(new DayFc { D = DateTime.Parse((string)dt[i]), Hi = D(((object[])d["temperature_2m_max"])[i]), Lo = D(((object[])d["temperature_2m_min"])[i]), Code = (int)D(((object[])d["weather_code"])[i]) });
+                    for (int i = 0; i < dt.Length && i < 5; i++) ds.Add(new DayFc { D = When(dt[i]), Hi = D(((object[])d["temperature_2m_max"])[i]), Lo = D(((object[])d["temperature_2m_min"])[i]), Code = (int)D(((object[])d["weather_code"])[i]) });
                     App.Ui(delegate { Temp = D(c["temperature_2m"]); Feels = D(c["apparent_temperature"]); Wind = D(c["wind_speed_10m"]); Humidity = D(c["relative_humidity_2m"]); Code = (int)D(c["weather_code"]); Day = D(c["is_day"]) > 0; Hours = hs; Days = ds; Ready = true; Error = ""; App.Changed(); });
                 }
                 catch (Exception e) { App.Ui(delegate { Error = "The weather service didn\u2019t answer. Moonbar will try again in a minute."; Store.Log("weather: " + e.Message); }); }
                 finally { busy = false; }
             });
         }
+        public static string Speed(double kmh) { return Store.S.Fahrenheit ? Math.Round(kmh / 1.609344) + " mph" : Math.Round(kmh) + " km/h"; }
         public static string Deg(double c) { return Math.Round(Store.S.Fahrenheit ? c * 9 / 5 + 32 : c) + "\u00B0"; }
         public static string Icon(int c, bool day)
         {
