@@ -17,7 +17,7 @@ A themed taskbar for Windows 11. One small exe, no installer, no extra downloads
 - Hold a file dragged from another app over an icon to bring that app forward, then drop it in its window. With several windows open, a list lets you pick one.
 - Start with pinned, recommended and all apps, laid out like the one in Windows 11. Right-click an app for the options Windows gives it, such as its tasks, run as administrator, open file location and uninstall.
 - Search button beside Start, for apps, files and the web.
-- The macOS menu bar is clear until an app is maximised, then turns to frosted glass. Everything on it is written in one colour, white or black, whichever reads better over the wallpaper.
+- The macOS menu bar is always frosted glass. Everything on it is written in one colour, white or black, whichever reads better over the wallpaper.
 - Liquid Glass panels in the glass and macOS themes: edges bend what is behind them, and the tint deepens over bright pages so text stays readable. The glass follows what moves behind it while a panel is open; screen recordings leave the panel out during that time (Settings, Look, Live glass).
 - Side panel with calendar, weather, music, system load, to-do list and timer.
 - Every item on the bar can be switched off or moved (Settings, Bar). Any installed app can be added (Settings, Apps).

@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
 
 namespace Moonbar
 {
@@ -123,14 +123,14 @@ namespace Moonbar
         static void BuildBars()
         {
             foreach (var b in Bars) b.Discard(); Bars.Clear(); monSig = Mon.Signature();
-            foreach (var m in Mon.All().Where(m => m.Primary || Store.S.AllMonitors)) { if (Theme.Cur.Layout == BarLayout.Mac) { var top = new BarWindow(m, true); top.Maxed(Preview ? Environment.GetCommandLineArgs().Contains("maxed") : !Demo.On && HasMaxed(m.Rc)); Bars.Add(top); } Bars.Add(new BarWindow(m, false)); } foreach (var b in Bars) b.Show();
+            foreach (var m in Mon.All().Where(m => m.Primary || Store.S.AllMonitors)) { if (Theme.Cur.Layout == BarLayout.Mac) Bars.Add(new BarWindow(m, true)); Bars.Add(new BarWindow(m, false)); } foreach (var b in Bars) b.Show();
         }
         public static void Rebuild(bool windows = false) { Store.Save(); Flyout.CloseAny(); if (windows || Bars.Any(b => b.Menu) != (Theme.Cur.Layout == BarLayout.Mac)) { Backdrops.CheckChanged(); BuildBars(); } else foreach (var b in Bars) { b.T = Theme.Cur; b.Place(); b.Build(); } }
         public static void ApplyDevice() { DeviceTheme.Apply(Theme.Cur); Backdrops.CheckChanged(); Rebuild(); }
         public static void SetTheme(string id) { if (Theme.All.All(t => t.Id != id)) return; Store.S.Theme = id; Store.S.Accent = ""; ApplyDevice(); if (settings != null) settings.Rebuild(); }
         public static void FlipDark() { var p = Theme.Cur.Pair; if (p != "" && Theme.Get(p).Dark != Theme.Cur.Dark) SetTheme(p); else { DeviceTheme.SetMode(!DeviceTheme.WindowsIsDark()); DeviceTheme.Broadcast(); } }
         public static void Changed() { foreach (var b in Bars) if (!b.Hidden_) b.Refresh(); }
-        public static void AppsChanged() { if (!Preview && !Demo.On) foreach (var b in Bars) if (b.Menu) b.Maxed(HasMaxed(b.Mon.Rc)); foreach (var b in Bars) { b.RefreshApps(); if (b.Menu) b.Refresh(); } }
+        public static void AppsChanged() { foreach (var b in Bars) { b.RefreshApps(); if (b.Menu) b.Refresh(); } }
         public static void OpenSettings(string page = "Themes") { if (settings == null) { settings = new SettingsWindow(page); settings.Closed += delegate { settings = null; }; settings.Show(); } else settings.GoTo(page); settings.Activate(); }
         static DispatcherTimer tidy;
         /// Starting up and drawing panels need large pictures for a moment. Once things are quiet, that memory goes back to Windows.
@@ -140,16 +140,7 @@ namespace Moonbar
             tidy.Stop(); tidy.Interval = TimeSpan.FromSeconds(after); tidy.Start();
         }
         static readonly uint Me = (uint)Process.GetCurrentProcess().Id;
-        static void CheckFull() { foreach (var g in Bars.GroupBy(b => b.Mon.Name)) { bool full = WinTaskbar.Peeking || IsFull(g.First().Mon.Rc); foreach (var b in g) { b.Hide_(full); if (b.Menu) b.Maxed(HasMaxed(b.Mon.Rc)); } } }
-        /// Whether any app is maximized on this screen.
-        static bool HasMaxed(RECT m)
-        {
-            bool yes = false; N.EnumWindows(delegate(IntPtr h, IntPtr l)
-            {
-                if (!N.IsZoomed(h) || !N.IsWindowVisible(h) || N.IsIconic(h)) return true; int cl; if (N.DwmGetWindowAttribute(h, 14, out cl, 4) == 0 && cl != 0) return true;
-                RECT r; N.GetWindowRect(h, out r); int x = (r.Left + r.Right) / 2, y = (r.Top + r.Bottom) / 2; yes = x >= m.Left && x < m.Right && y >= m.Top && y < m.Bottom; return !yes;
-            }, IntPtr.Zero); return yes;
-        }
+        static void CheckFull() { foreach (var g in Bars.GroupBy(b => b.Mon.Name)) { bool full = WinTaskbar.Peeking || IsFull(g.First().Mon.Rc); foreach (var b in g) b.Hide_(full); } }
         /// Whether the front window on this screen fills it. Each screen is judged alone, so a full-screen video
         /// stays clear of the bar while another screen is in use.
         static bool IsFull(RECT m)

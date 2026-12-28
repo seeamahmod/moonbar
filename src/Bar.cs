@@ -340,31 +340,25 @@ namespace Moonbar
             var L = U.Row(logo, app, mi("go", "Go", false, delegate(FrameworkElement a) { Panels.GoMenu(this, a); }), mi("window", "Window", false, delegate(FrameworkElement a) { Panels.WindowMenu(this, a); })); L.HorizontalAlignment = HorizontalAlignment.Left; L.Margin = new Thickness(8, 0, 0, 0); g.Children.Add(L);
             var r = new List<UIElement>(); UIElement live = null; foreach (var id in Shown.Where(x => x != "apps" && x != "clock")) { var e = Item(id); if (id == "media") { live = e; ((Tap)e).Bg = C.B(T.Soft); U.M((Tap)e, 4, 0, 4); } r.Add(e); }
             Tap find = null; find = Chip("search", new Ico("magnifier", 16, T.Text), "Search", delegate { Panels.Start(this, find); }); r.Add(find); if (Store.S.Shows("clock")) r.Add(ClockChip()); // the clock ends a Mac menu bar
-            foreach (var e in r.OfType<Tap>()) { e.Margin = new Thickness(e.Margin.Left, 2, e.Margin.Right, 2); e.Rad = new CornerRadius(e == live ? 13 : 6); } var R = U.Row(r.ToArray()); R.HorizontalAlignment = HorizontalAlignment.Right; R.Margin = new Thickness(0, 0, 8, 0); g.Children.Add(R); rows = new[] { L, R }; pale = null; shaded = ""; ups.Add(Shade); Plate(false); return g;
+            foreach (var e in r.OfType<Tap>()) { e.Margin = new Thickness(e.Margin.Left, 2, e.Margin.Right, 2); e.Rad = new CornerRadius(e == live ? 13 : 6); } var R = U.Row(r.ToArray()); R.HorizontalAlignment = HorizontalAlignment.Right; R.Margin = new Thickness(0, 0, 8, 0); g.Children.Add(R); rows = new[] { L, R }; pale = null; shaded = ""; ups.Add(Shade); Shade(); Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(Shade)); return g;
         }
-        GlassPanel plate; StackPanel[] rows; bool maxed;
-        /// The menu bar's frosted strip is there while an app is maximized on its screen. Over the bare desktop the bar is clear.
-        public void Maxed(bool on) { if (on == maxed) return; maxed = on; if (plate != null) Plate(true); }
-        void Plate(bool ease)
-        {
-            bool on = maxed || Access.Solid || Access.Stark; U.Anim(plate, OpacityProperty, on ? 1 : 0, ease ? 220 : 1);
-            Shade(); if (!ease) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(Shade));
-        }
+        GlassPanel plate; StackPanel[] rows;
         bool? pale; string shaded = ""; Backdrop shadedOn; readonly List<KeyValuePair<FrameworkElement, double[]>> behind = new List<KeyValuePair<FrameworkElement, double[]>>();
+        /// The menu bar is always frosted glass, whatever is open under it.
         /// The whole menu bar is written in one colour, white or black, whichever reads better across everything behind it.
         /// Only an item that is still hard to read there (below 3 to 1) gets a faint, wide shadow of the opposite shade.
         void Shade()
         {
             if (rows == null) return; bool light = pale ?? T.Dark; var b = T.Blur ? Backdrops.Edge(Mon, true) : null; Theme day = T.Inked(false), night = T.Inked(true);
-            bool strip_ = maxed || Access.Solid || Access.Stark; var items = b == null || b.Near == null ? new List<FrameworkElement>() : rows.SelectMany(r => r.Children.OfType<FrameworkElement>()).Where(x => x.IsVisible && x.ActualWidth >= 2 && IsAncestorOf(x)).ToList();
-            var now = strip_ + string.Join(" ", items.Select(x => (int)(x.TranslatePoint(new Point(0, 0), this).X / 4) + "+" + (int)(x.ActualWidth / 4)).ToArray());
+            var items = b == null || b.Far == null ? new List<FrameworkElement>() : rows.SelectMany(r => r.Children.OfType<FrameworkElement>()).Where(x => x.IsVisible && x.ActualWidth >= 2 && IsAncestorOf(x)).ToList();
+            var now = string.Join(" ", items.Select(x => (int)(x.TranslatePoint(new Point(0, 0), this).X / 4) + "+" + (int)(x.ActualWidth / 4)).ToArray());
             if (items.Count > 0 && (now != shaded || b != shadedOn))
             {
-                shaded = now; shadedOn = b; behind.Clear(); var from = strip_ ? b.Far : b.Near; double k = Mon.Dpi / b.Step, sum = 0, all = 0; int tall = Math.Max(1, Math.Min(b.H, (int)(ReserveDip * k)));
+                shaded = now; shadedOn = b; behind.Clear(); var from = b.Far; double k = Mon.Dpi / b.Step, sum = 0, all = 0; int tall = Math.Max(1, Math.Min(b.H, (int)(ReserveDip * k)));
                 foreach (var x in items)
                 {
                     double at = x.TranslatePoint(new Point(0, 0), this).X * k, end = x.TranslatePoint(new Point(x.ActualWidth, 0), this).X * k; var l = new List<double>();
-                    for (int y = 0; y < tall; y += 2) for (int i = Math.Max(0, (int)at); i < Math.Min(b.W, end); i += 2) { int p = (y * b.W + i) * 4; var c = Color.FromRgb(from[p + 2], from[p + 1], from[p]); l.Add(C.Lum(strip_ ? C.Mix(c, T.Tint, T.Alpha) : c)); }
+                    for (int y = 0; y < tall; y += 2) for (int i = Math.Max(0, (int)at); i < Math.Min(b.W, end); i += 2) { int p = (y * b.W + i) * 4; var c = Color.FromRgb(from[p + 2], from[p + 1], from[p]); l.Add(C.Lum(C.Mix(c, T.Tint, T.Alpha))); }
                     if (l.Count == 0) continue; l.Sort(); double white = Apart(night.Text, l[(int)((l.Count - 1) * .7)]), black = Apart(day.Text, l[(int)((l.Count - 1) * .3)]); behind.Add(new KeyValuePair<FrameworkElement, double[]>(x, new[] { white, black })); sum += Math.Log(Math.Min(white, 4.5) / Math.Min(black, 4.5)) * x.ActualWidth; all += x.ActualWidth;
                 }
                 if (all == 0) { shaded = ""; return; } double lean = sum / all; light = lean > ((pale ?? true) ? -.7 : -.55); pale = light; // beyond 4.5 to 1 more contrast counts for nothing; close calls go to white, and a little slack stops it flipping back and forth
