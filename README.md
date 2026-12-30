@@ -14,6 +14,7 @@ A themed taskbar for Windows 11. One small exe, no installer, no extra downloads
 - Shows other apps' tray icons. It starts from the visible or hidden choice made in Windows Settings; drag an icon onto the bar to show it, or onto the arrow to hide it.
 - Right-click an app on the Dock for the same menu Windows gives it: pinned and recent items, tasks, pin and close. Shift and right-click shows the window menu.
 - App icons can be dragged into any order. In the macOS themes, drag the line in the Dock up or down to resize it.
+- Point at a running app to see live pictures of its windows. Clicks work as on the Windows taskbar: Shift or middle click opens another window, Ctrl+click steps through the open ones, Ctrl+Shift+click runs as administrator, and right-clicking Start gives the Windows power menu.
 - Hold a file dragged from another app over an icon to bring that app forward, then drop it in its window. With several windows open, a list lets you pick one.
 - Start with pinned, recommended and all apps, laid out like the one in Windows 11. Right-click an app for the options Windows gives it, such as its tasks, run as administrator, open file location and uninstall.
 - Search button beside Start, for apps, files and the web.

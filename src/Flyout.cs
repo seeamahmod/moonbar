@@ -23,7 +23,7 @@ namespace Moonbar
         public static void CloseAny() { if (Open != null) Open.Shut(); }
         public static void Show(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft = false, bool side = false, POINT? at = null, bool bare = false, double round = 0)
         {
-            if (Open != null) { bool same = Open.Kind == kind; Open.Shut(); if (same) return; }
+            Peek.Shut(); if (Open != null) { bool same = Open.Kind == kind; Open.Shut(); if (same) return; }
             try { Open = new Flyout(bar, anchor, kind, width, build, alignLeft, side, at, bare, round); } catch (Exception e) { Open = null; Store.Log(e); }
         }
         Flyout(BarWindow bar, FrameworkElement anchor, string kind, double width, Func<Flyout, FrameworkElement> build, bool alignLeft, bool side, POINT? at, bool bare, double round)
@@ -109,8 +109,8 @@ namespace Moonbar
         public static void AppMenu(BarWindow b, FrameworkElement a, AppItem i)
         {
             var kind = "app:" + i.Key; if (Flyout.Open != null && Flyout.Open.Kind == kind) { Flyout.CloseAny(); return; } int n = ++menus;
-            if (i.Key == "bin") { Menu(b, a, kind, new[] { It("window", "Open", delegate { AppTracker.LaunchSoon(AppTracker.LaunchPath(i)); }) }, 250); return; }
-            if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) { Menu(b, a, kind, i.Running ? WindowOptions(i) : AppCommands(i, true), 250); return; }
+            if (i.Key == "bin") { var empty = It("trash", "Empty Recycle Bin", ShellApps.EmptyBin); empty.Off = ShellApps.BinCount() == 0; Menu(b, a, kind, new[] { It("window", "Open", delegate { AppTracker.LaunchSoon(AppTracker.LaunchPath(i)); }), empty }, 250); return; }
+            if ((N.GetAsyncKeyState(0x10) & 0x8000) != 0) { Menu(b, a, kind, i.Running ? WindowOptions(i.Wins) : AppCommands(i, true), 250); return; }
             var ids = AppTracker.Ids(i); ShellApps.Side(delegate // reading the list can wait on a slow disk, so the bar stays free
             {
                 string id = ids.Count > 0 ? ids[0] : ""; var l = new List<Jump>(); foreach (var x in ids) { l = ShellApps.Jumps(x); if (l.Count > 0) { id = x; break; } }
@@ -152,9 +152,18 @@ namespace Moonbar
             if (file) { l.Add(It("shield", "Run as administrator", delegate { AppTracker.Admin(path); })); l.Add(It("folder", "Open file location", delegate { Reveal(path); })); } else if (id != "" && ShellApps.Verbs(id).Contains("runas")) l.Add(It("shield", "Run as administrator", delegate { ShellApps.Do(id, "runas"); }));
             if (pin) l.Add(It("pin", i.Pin != null ? "Unpin from taskbar" : "Pin to taskbar", delegate { AppTracker.TogglePin(i); })); if (file) l.Add(It("circle-info", "Properties", delegate { AppTracker.Properties(path); })); return l;
         }
-        static List<MI> WindowOptions(AppItem i)
+        /// The menu of one window, from its picture above the bar.
+        public static void WindowMenuOf(BarWindow b, IntPtr h) { POINT p; N.GetCursorPos(out p); Menu(b, null, "window:" + h, WindowOptions(new List<IntPtr> { h }), 250, p); }
+        /// What Windows shows for a right-click on Start.
+        public static void PowerMenu(BarWindow b, FrameworkElement a)
         {
-            var w = i.Wins.ToList(); if (w.Count > 1) return new List<MI> { It(null, "Cascade", delegate { AppTracker.Lay(w, 0); }), It(null, "Show windows stacked", delegate { AppTracker.Lay(w, 1); }), It(null, "Show windows side by side", delegate { AppTracker.Lay(w, 2); }), Line(), It(null, "Restore all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 9); }), It(null, "Minimize all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 6); }), Line(), It(null, "Close all windows", delegate { foreach (var x in w) AppTracker.Close(x); }) };
+            Func<string, string, MI> go = (n, p) => It(null, n, delegate { AppTracker.LaunchSoon(p); }); var wt = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Microsoft\WindowsApps\wt.exe"); bool has = File.Exists(wt); if (!has) wt = "powershell.exe"; var term = has ? "Terminal" : "Windows PowerShell";
+            var l = new List<MI> { go("Installed apps", "ms-settings:appsfeatures") }; if ((System.Windows.Forms.SystemInformation.PowerStatus.BatteryChargeStatus & System.Windows.Forms.BatteryChargeStatus.NoSystemBattery) == 0) l.Add(go("Mobility Center", "mblctr.exe"));
+            l.AddRange(new[] { go("Power Options", "ms-settings:powersleep"), go("Event Viewer", "eventvwr.msc"), go("System", "ms-settings:about"), go("Device Manager", "devmgmt.msc"), go("Network Connections", "ms-settings:network"), go("Disk Management", "diskmgmt.msc"), go("Computer Management", "compmgmt.msc"), go(term, wt), It(null, term + " (Admin)", delegate { AppTracker.Admin(wt); }), Line(), go("Task Manager", "taskmgr.exe"), go("Settings", "ms-settings:"), go("File Explorer", "explorer.exe"), It(null, "Search", delegate { Start(b, b.Anchor("start") ?? a); }), It(null, "Run", ShellApps.RunBox), Line(), new MI { Text = "Shut down or sign out", More = true, Do = delegate { Later(120, delegate { Menu(b, a, "leave", new[] { It("door-open", "Sign out", delegate { Shell("/l"); }) }.Concat(PowerItems().Skip(1)), 232); }); } }, It(null, "Desktop", delegate { N.Keys(0x5B, 0x44); }) }); Menu(b, a, "power", l, 250);
+        }
+        static List<MI> WindowOptions(List<IntPtr> wins)
+        {
+            var w = wins.ToList(); if (w.Count > 1) return new List<MI> { It(null, "Cascade", delegate { AppTracker.Lay(w, 0); }), It(null, "Show windows stacked", delegate { AppTracker.Lay(w, 1); }), It(null, "Show windows side by side", delegate { AppTracker.Lay(w, 2); }), Line(), It(null, "Restore all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 9); }), It(null, "Minimize all windows", delegate { foreach (var x in w) N.ShowWindowAsync(x, 6); }), Line(), It(null, "Close all windows", delegate { foreach (var x in w) AppTracker.Close(x); }) };
             var h = w[0]; bool small = N.IsIconic(h), big = N.IsZoomed(h); int style = N.GetWindowLong(h, -16); Action<int> tell = c => { AppTracker.Activate(h); N.PostMessage(h, 0x112, (IntPtr)c, IntPtr.Zero); }; var l = new List<MI> { It("window", "Restore", delegate { N.ShowWindowAsync(h, 9); }), It(null, "Move", delegate { tell(0xF010); }), It(null, "Size", delegate { tell(0xF000); }), It("minus", "Minimize", delegate { N.ShowWindowAsync(h, 6); }), It(null, "Maximize", delegate { N.ShowWindowAsync(h, 3); }), Line(), It("xmark", "Close", delegate { AppTracker.Close(h); }) };
             foreach (var x in l) x.Icon = null; l[0].Off = !small && !big; l[1].Off = small || big; l[2].Off = small || big || (style & 0x40000) == 0; l[3].Off = small || (style & 0x20000) == 0; l[4].Off = big || (style & 0x10000) == 0; return l;
         }

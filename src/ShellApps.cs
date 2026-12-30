@@ -88,6 +88,13 @@ namespace Moonbar
         {
             Side(delegate { Commands(id, delegate(IContextMenu c, Dictionary<string, int> l) { int k; if (!l.TryGetValue(verb, out k)) { Store.Log("no " + verb + " for " + id); return 0; } var i = new INVOKE { cb = Marshal.SizeOf(typeof(INVOKE)), mask = 0x100, verb = (IntPtr)k, show = 1 }; int hr = c.InvokeCommand(ref i); if (hr != 0) Store.Log(verb + " " + id + ": " + hr.ToString("X")); return hr; }); });
         }
+        [StructLayout(LayoutKind.Sequential)] struct BIN { public int cb; public long size, items; }
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHQueryRecycleBin(string root, ref BIN b);
+        [DllImport("shell32", CharSet = CharSet.Unicode)] static extern int SHEmptyRecycleBin(IntPtr h, string root, int flags);
+        public static long BinCount() { var b = new BIN { cb = Marshal.SizeOf(typeof(BIN)) }; return SHQueryRecycleBin(null, ref b) == 0 ? b.items : 1; }
+        /// Windows asks for confirmation itself.
+        public static void EmptyBin() { Side(delegate { SHEmptyRecycleBin(IntPtr.Zero, null, 0); }); }
+        public static void RunBox() { Side(delegate { ((dynamic)Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"))).FileRun(); }); }
         public static void Side(Action a) { var t = new Thread(delegate() { try { a(); } catch (Exception e) { Store.Log(e); } }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); }
 
         // ---- jump lists --------------------------------------------------

@@ -15,11 +15,11 @@ namespace Moonbar
 {
     public class AppItem
     {
-        public string Key = "", Name = "", Exe = "", Aumid = ""; public Pin Pin; public ImageSource Icon;
+        public string Key = "", Name = "", Exe = "", Aumid = "", Command = ""; public IntPtr Last; public Pin Pin; public ImageSource Icon;
         public List<IntPtr> Wins = new List<IntPtr>(); public bool Active, Alert; public string Badge = ""; public ImageSource Overlay;
         public bool Running { get { return Wins.Count > 0; } }
     }
-    class WinInfo { public string Key, Exe, Aumid; }
+    class WinInfo { public string Key, Exe, Aumid, Own = ""; public DateTime Seen; }
     public class StartApp { public string Name, Path, Folder = ""; public DateTime Added; public bool New, Hidden, Loose; public ImageSource Icon; }
 
     static class AppTracker
@@ -57,16 +57,23 @@ namespace Moonbar
         }
         static WinInfo Info(IntPtr h)
         {
-            WinInfo i; if (cache.TryGetValue(h, out i)) return i;
+            WinInfo i; if (cache.TryGetValue(h, out i) && (i.Own != "" || (i.Seen != DateTime.MinValue && (DateTime.UtcNow - i.Seen).TotalSeconds > 8))) return i; var seen = i == null ? DateTime.UtcNow : i.Seen; // a new window may still be about to say what it belongs to
             uint pid; N.GetWindowThreadProcessId(h, out pid); var exe = N.ProcessPath(pid); string au = "", key;
             if (exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) au = N.WindowAumid(h); else au = N.ProcessAumid(pid);
-            key = au != "" ? au.ToLowerInvariant() : exe.ToLowerInvariant(); if (key == "") key = "pid" + pid;
+            var own = N.WindowAumid(h); key = own != "" ? own.ToLowerInvariant() : au != "" ? au.ToLowerInvariant() : exe.ToLowerInvariant(); if (key == "") key = "pid" + pid;
             if (au == "" && exe.EndsWith("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase)) return new WinInfo { Key = key + h, Exe = exe, Aumid = au }; // a Store app still opening; ask again next time
-            return cache[h] = new WinInfo { Key = key, Exe = exe, Aumid = au };
+            return cache[h] = new WinInfo { Key = key, Exe = exe, Aumid = au, Own = own, Seen = seen };
+        }
+        static readonly Dictionary<string, string> pinIds = new Dictionary<string, string>();
+        /// The id a pin carries, if it has one of its own.
+        static string PinId(Pin p)
+        {
+            string s, at = p.Launch ?? ""; if (!at.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return (p.Aumid ?? "").StartsWith("{") || (p.Aumid ?? "").Contains("\\") ? "" : p.Aumid ?? ""; return pinIds.TryGetValue(at, out s) ? s : pinIds[at] = ShellApps.LinkId(at);
         }
         static bool Match(Pin p, WinInfo w)
         {
-            if (!string.IsNullOrEmpty(p.Aumid) && string.Equals(p.Aumid, w.Aumid, StringComparison.OrdinalIgnoreCase)) return true;
+            if (!string.IsNullOrEmpty(p.Aumid) && (string.Equals(p.Aumid, w.Aumid, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Aumid, w.Own, StringComparison.OrdinalIgnoreCase))) return true;
+            if (w.Own != "") { var id = PinId(p); if (id != "") return string.Equals(id, w.Own, StringComparison.OrdinalIgnoreCase); } // a web app or a second browser profile gets an icon of its own, as in Windows
             if (string.IsNullOrEmpty(p.Exe) || w.Exe == "") return false;
             if (string.Equals(p.Exe, w.Exe, StringComparison.OrdinalIgnoreCase)) return true;
             // Updater-style shortcuts (Discord, Figma...) point at a folder above versioned copies of the exe.
@@ -74,7 +81,7 @@ namespace Moonbar
         }
         static string NameOf(WinInfo w, IntPtr h)
         {
-            string n; if (names.TryGetValue(w.Key, out n)) return n;
+            string n; if (names.TryGetValue(w.Key, out n)) return n; if (w.Own != "") { var o = StartMenu.Apps.FirstOrDefault(a => string.Equals(a.Path, w.Own, StringComparison.OrdinalIgnoreCase)); if (o != null) return names[w.Key] = o.Name; n = N.WindowText(h, 4); if (n != "" && !n.StartsWith("@")) return names[w.Key] = n; if (!StartMenu.Ready) return N.Title(h); }
             if (w.Aumid != "") { var s = StartMenu.Apps.FirstOrDefault(a => string.Equals(a.Path, w.Aumid, StringComparison.OrdinalIgnoreCase)); if (s != null) return names[w.Key] = s.Name; if (!StartMenu.Ready) return N.Title(h); }
             try { n = FileVersionInfo.GetVersionInfo(w.Exe).FileDescription; } catch { }
             if (string.IsNullOrWhiteSpace(n)) n = w.Exe != "" ? Path.GetFileNameWithoutExtension(w.Exe) : N.Title(h);
@@ -85,15 +92,15 @@ namespace Moonbar
         {
             var wins = new List<IntPtr>(); N.EnumWindows(delegate(IntPtr h, IntPtr l) { if (IsAppWindow(h)) { uint pid; N.GetWindowThreadProcessId(h, out pid); if (pid != me) wins.Add(h); } return true; }, IntPtr.Zero);
             foreach (var k in cache.Keys.Where(k => !N.IsWindow(k)).ToList()) { cache.Remove(k); alerts.Remove(k); }
-            var fg = N.GetForegroundWindow(); uint fp; N.GetWindowThreadProcessId(fg, out fp); if (fp != me) Foreground = fg;
+            var fg = N.GetForegroundWindow(); uint fp; N.GetWindowThreadProcessId(fg, out fp); if (fp != me) { Foreground = fg; for (var f = fg; f != IntPtr.Zero; f = N.GetWindow(f, 4)) if (wins.Contains(f)) { Foreground = f; break; } } // a dialog counts as its window
             var items = new List<AppItem>();
-            foreach (var p in Store.S.Pins) items.Add(new AppItem { Key = "pin:" + p.Launch, Name = p.Name, Exe = p.Exe ?? "", Aumid = p.Aumid ?? "", Pin = p, Icon = Icons.App(p.Launch, false), Badge = Badges.Of(p.Aumid) });
+            foreach (var p in Store.S.Pins) items.Add(new AppItem { Key = "pin:" + p.Launch, Name = p.Name, Exe = p.Exe ?? "", Aumid = p.Aumid ?? "", Pin = p, Icon = Icons.App(Program(p.Launch), false), Badge = Badges.Of(p.Aumid) });
             var loose = new List<AppItem>();
             foreach (var h in wins)
             {
                 var w = Info(h); var it = items.FirstOrDefault(x => Match(x.Pin, w)) ?? loose.FirstOrDefault(x => x.Key == w.Key);
-                if (it == null) loose.Add(it = new AppItem { Key = w.Key, Name = NameOf(w, h), Exe = w.Exe, Aumid = w.Aumid, Icon = Icons.App(w.Aumid != "" ? "shell:AppsFolder\\" + w.Aumid : w.Exe, false) ?? Icons.App(w.Exe, false) }); if (w.Aumid == "" && !Icons.Has(w.Exe)) it.Icon = Icons.OfWindow(h) ?? it.Icon;
-                it.Wins.Add(h); if (h == Foreground) it.Active = true; if (alerts.Contains(h)) it.Alert = true; if (it.Badge == "") it.Badge = Badges.Of(w.Aumid); if (it.Overlay == null && Store.S.Badges) it.Overlay = Tray.Overlay(h);
+                if (it == null) { loose.Add(it = new AppItem { Key = w.Key, Name = NameOf(w, h), Exe = w.Exe, Aumid = w.Aumid, Icon = Icons.App(w.Aumid != "" ? "shell:AppsFolder\\" + w.Aumid : w.Exe, false) ?? Icons.App(w.Exe, false) }); if (w.Own != "" && !string.Equals(w.Own, w.Aumid, StringComparison.OrdinalIgnoreCase)) Own(it, w, h); if (w.Aumid == "" && !Icons.Has(w.Exe)) it.Icon = Icons.OfWindow(h) ?? it.Icon; }
+                if (it.Wins.Count == 0) it.Last = h; it.Wins.Add(h); if (h == Foreground) it.Active = true; if (alerts.Contains(h)) it.Alert = true; if (it.Badge == "") it.Badge = Badges.Of(w.Aumid); if (it.Overlay == null && Store.S.Badges) it.Overlay = Tray.Overlay(h);
             }
             foreach (var l in loose) if (!order.Contains(l.Key)) order.Add(l.Key);
             order.RemoveAll(k => loose.All(l => l.Key != k));
@@ -103,16 +110,36 @@ namespace Moonbar
             if (Demo.On) items = Demo.Pick(items);
             Items = items; var act = items.FirstOrDefault(i => i.Active); ForegroundName = act != null ? act.Name : "Desktop";
             Borders.Update(wins);
-            var s = string.Join(";", items.Select(i => i.Key + i.Name + i.Wins.Count + i.Active + i.Alert + i.Badge + (i.Overlay == null ? 0 : i.Overlay.GetHashCode()) + (i.Icon != null) + (Theme.Cur.Retro && i.Wins.Count > 0 ? N.Title(i.Wins[0]) : "")).ToArray());
-            if (s != sig) { sig = s; App.AppsChanged(); }
+            var s = string.Join(";", items.Select(i => i.Key + i.Name + string.Join(",", i.Wins) + i.Active + i.Alert + i.Badge + (i.Overlay == null ? 0 : i.Overlay.GetHashCode()) + (i.Icon != null) + (Theme.Cur.Retro && i.Wins.Count > 0 ? N.Title(i.Wins[0]) : "")).ToArray());
+            if (s != sig) { sig = s; App.AppsChanged(); } Peek.Sync();
         }
+
+        /// A window with an id of its own is listed under it, with its own picture and its own way to start.
+        static void Own(AppItem it, WinInfo w, IntPtr h)
+        {
+            var s = StartMenu.Apps.FirstOrDefault(a => string.Equals(a.Path, w.Own, StringComparison.OrdinalIgnoreCase)); if (s != null) { it.Aumid = s.Path; it.Icon = Icons.App("shell:AppsFolder\\" + s.Path, false) ?? it.Icon; return; }
+            var c = N.WindowText(h, 2); if (c != "") { it.Aumid = w.Own; it.Command = c.StartsWith("\"") ? c : "\"" + (c.IndexOf(".exe ", StringComparison.OrdinalIgnoreCase) > 0 ? c.Insert(c.IndexOf(".exe ", StringComparison.OrdinalIgnoreCase) + 4, "\"") : c + "\""); it.Icon = Icons.OfWindow(h) ?? it.Icon; }
+        }
+        /// The program in a line such as "C:\\x.exe" --profile; anything else stays as it is.
+        static string Program(string line) { int e = line != null && line.StartsWith("\"") ? line.IndexOf('"', 1) : -1; return e < 0 ? line : line.Substring(1, e - 1); }
 
         public static void Activate(IntPtr h)
         {
-            if (N.IsIconic(h)) N.ShowWindowAsync(h, 9);
+            if (N.IsIconic(h)) N.ShowWindowAsync(h, 9); else if (!N.IsWindowEnabled(h)) { var p = N.GetLastActivePopup(h); if (p != IntPtr.Zero && N.IsWindowVisible(p)) h = p; } // a dialog is waiting for an answer
             if (!N.SetForegroundWindow(h)) { N.Keys(0xE8); N.SetForegroundWindow(h); }
         }
-        public static void Close(IntPtr h) { N.PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+        /// The same request the window's own close button makes.
+        public static void Close(IntPtr h) { N.PostMessage(h, 0x112, (IntPtr)0xF060, IntPtr.Zero); }
+        public static void Minimize(IntPtr h) { if ((N.GetWindowLong(h, -16) & 0x20000) != 0) N.ShowWindowAsync(h, 6); }
+        /// What a click on an app's icon does, as on the Windows taskbar. Returns true when its windows should be shown to choose from.
+        public static bool Click(AppItem i, bool shift, bool ctrl)
+        {
+            var w = i.Wins; if (shift && ctrl) { NewAdmin(i); return false; } if (shift || w.Count == 0) { LaunchSoon(LaunchPath(i)); return false; }
+            if (w.Count == 1) { if (w[0] == Foreground && !N.IsIconic(w[0])) Minimize(w[0]); else Activate(w[0]); return false; }
+            if (ctrl) { int at = w.IndexOf(Foreground); Activate(at < 0 ? (w.Contains(i.Last) ? i.Last : w[0]) : w[(at + 1) % w.Count]); return false; } return true;
+        }
+        /// A new window of the app with administrator rights, after Windows asks.
+        public static void NewAdmin(AppItem i) { var p = LaunchPath(i); if (p.StartsWith("\"") || File.Exists(p)) { Admin(p); return; } var id = Ids(i).FirstOrDefault() ?? ""; ShellApps.Side(delegate { if (ShellApps.Verbs(id).Contains("runas")) ShellApps.Do(id, "runas"); else Launch(p); }); }
         /// The names Windows may keep this app's list under, likeliest first.
         public static List<string> Ids(AppItem i)
         {
@@ -131,14 +158,15 @@ namespace Moonbar
         /// 0 cascades, 1 stacks and 2 sets side by side.
         public static void Lay(List<IntPtr> wins, int how) { var l = wins.ToArray(); ShellApps.Side(delegate { foreach (var w in l) if (N.IsIconic(w) || N.IsZoomed(w)) N.ShowWindowAsync(w, 9); Thread.Sleep(120); if (how == 0) CascadeWindows(IntPtr.Zero, 0, IntPtr.Zero, l.Length, l); else TileWindows(IntPtr.Zero, how == 1 ? 1 : 0, IntPtr.Zero, l.Length, l); }); }
         public static void Properties(string path) { SHObjectProperties(IntPtr.Zero, 2, path, null); }
-        public static void Admin(string path) { ShellApps.Side(delegate { try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Verb = "runas" }); } catch (System.ComponentModel.Win32Exception) { } }); } // the person said no
-        public static string LaunchPath(AppItem i) { return i.Pin != null ? i.Pin.Launch : i.Aumid != "" ? "shell:AppsFolder\\" + i.Aumid : i.Exe; }
+        public static void Admin(string path) { ShellApps.Side(delegate { try { var exe = Program(path); Process.Start(new ProcessStartInfo(exe, exe == path ? "" : path.Substring(exe.Length + 2)) { UseShellExecute = true, Verb = "runas" }); } catch (System.ComponentModel.Win32Exception) { } }); } // the person said no
+        public static string LaunchPath(AppItem i) { return i.Pin != null ? i.Pin.Launch : i.Command != "" ? i.Command : i.Aumid != "" ? "shell:AppsFolder\\" + i.Aumid : i.Exe; }
         /// Starts an app without holding up the bar: Windows can take a second or more over it.
         public static void LaunchSoon(string path) { var t = new System.Threading.Thread(() => Launch(path)) { IsBackground = true }; t.SetApartmentState(System.Threading.ApartmentState.STA); t.Start(); }
         public static bool Launch(string path, string args = "")
         {
             try
             {
+                var exe = Program(path); if (exe != path) { args = path.Substring(exe.Length + 2).Trim() + (args == "" ? "" : " " + args); path = exe; }
                 if (path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) Process.Start("explorer.exe", path);
                 else
                 {

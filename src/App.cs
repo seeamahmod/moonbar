@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.6.0")]
 
 namespace Moonbar
 {
@@ -214,7 +214,7 @@ namespace Moonbar
             using (var dc = v.RenderOpen())
             {
                 dc.DrawImage(Backdrops.Sharp(m), new Rect(0, 0, w, h)); if (Demo.Current != null && Demo.Current.Desktop) Demo.Icons(dc);
-                foreach (var win in Current.Windows.OfType<Window>().Where(x => x.IsVisible && (x is Flyout || x is BarWindow || x is Welcome)))
+                foreach (var win in Current.Windows.OfType<Window>().Where(x => x.IsVisible && (x is Flyout || x is BarWindow || x is Welcome || x is Peek)))
                 { RECT r; N.GetWindowRect(new WindowInteropHelper(win).Handle, out r); if (Preview) { r.Top -= Away; r.Bottom -= Away; } var e = (FrameworkElement)win.Content; if (e == null || r.Left < m.Rc.Left - 60 || r.Left >= m.Rc.Right) continue; var at = new Rect((r.Left - m.Rc.Left) / k, (r.Top - m.Rc.Top) / k, e.ActualWidth, e.ActualHeight); dc.DrawRectangle(new VisualBrush(e) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, at.Width, at.Height) }, null, at); }
                 var pop = Panels.Popped; if (pop != null) { var p = Preview ? new Point(m.Rc.Left + 900 * k, m.Rc.Top + 230 * k) : pop.PointToScreen(new Point()); dc.DrawRectangle(new VisualBrush(pop) { Stretch = Stretch.None }, null, new Rect((p.X - m.Rc.Left) / k, (p.Y - m.Rc.Top) / k, pop.ActualWidth, pop.ActualHeight)); }
             }

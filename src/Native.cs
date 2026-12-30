@@ -95,6 +95,8 @@ namespace Moonbar
         [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32")] public static extern IntPtr GetWindow(IntPtr h, int c);
+        [DllImport("user32")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+        [DllImport("user32")] public static extern bool IsWindowEnabled(IntPtr h);
         [DllImport("user32")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
         [DllImport("user32")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32")] public static extern int GetWindowLong(IntPtr h, int i);
@@ -160,13 +162,15 @@ namespace Moonbar
             try { var s = new StringBuilder(256); int n = 256; return GetApplicationUserModelId(h, ref n, s) == 0 ? s.ToString() : ""; }
             finally { CloseHandle(h); }
         }
-        public static string WindowAumid(IntPtr hwnd)
+        public static string WindowAumid(IntPtr hwnd) { return WindowText(hwnd, 5); }
+        /// What a window tells the taskbar about itself: 2 how to start it again, 4 its name, 5 its id.
+        public static string WindowText(IntPtr hwnd, int which)
         {
             try
             {
                 Guid iid = typeof(IPropertyStore).GUID; IPropertyStore st;
                 if (SHGetPropertyStoreForWindow(hwnd, ref iid, out st) != 0 || st == null) return "";
-                var k = new PROPERTYKEY { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = 5 };
+                var k = new PROPERTYKEY { fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid = which };
                 PROPVARIANT v; string r = "";
                 if (st.GetValue(ref k, out v) == 0) { if (v.vt == 31) r = Marshal.PtrToStringUni(v.p) ?? ""; PropVariantClear(ref v); }
                 Marshal.ReleaseComObject(st);

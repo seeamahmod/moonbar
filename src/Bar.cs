@@ -43,7 +43,7 @@ namespace Moonbar
         }
         public void Set(AppItem i)
         {
-            bool fresh = Item == null, was = Item != null && Item.Running; Item = i; img.Source = i.Icon; letter.Text = i.Icon == null && i.Name != "" ? i.Name.Substring(0, 1).ToUpper() : ""; over.Source = i.Badge == "" ? i.Overlay : null; count.Text = i.Badge; badge.Visibility = i.Badge == "" ? Visibility.Collapsed : Visibility.Visible; U.Tip(this, t, i.Name + (i.Badge == "" ? "" : i.Badge == "\u2022" ? ", something new" : ", " + i.Badge + " unread")); ToolTipService.SetVerticalOffset(this, (bar.Top_ ? 1 : -1) * (mac ? 4 : t.Retro ? 2 : 20));
+            bool fresh = Item == null, was = Item != null && Item.Running; Item = i; img.Source = i.Icon; letter.Text = i.Icon == null && i.Name != "" ? i.Name.Substring(0, 1).ToUpper() : ""; over.Source = i.Badge == "" ? i.Overlay : null; count.Text = i.Badge; badge.Visibility = i.Badge == "" ? Visibility.Collapsed : Visibility.Visible; U.Tip(this, t, i.Name + (i.Badge == "" ? "" : i.Badge == "\u2022" ? ", something new" : ", " + i.Badge + " unread")); ToolTipService.SetIsEnabled(this, !i.Running); ToolTipService.SetVerticalOffset(this, (bar.Top_ ? 1 : -1) * (mac ? 4 : t.Retro ? 2 : 20));
             if (t.Retro) { bool run = i.Running; Width = run ? 156 : 30; bevel.Visibility = run ? Visibility.Visible : Visibility.Hidden; bevel.Sunken = i.Active; bevel.InvalidateVisual(); title.Text = run ? N.Title(i.Wins[0]) : ""; title.FontWeight = i.Active ? FontWeights.Bold : FontWeights.Normal; return; }
             var c = i.Alert ? C.Hex("#FFB02E") : i.Active ? t.Accent : t.Muted; mark.Visibility = i.Running || i.Alert ? Visibility.Visible : Visibility.Hidden;
             if (t.Mark == Mark.Block) { mark.Background = C.B(C.A(c, i.Active ? .28 : .10)); mark.BorderBrush = C.B(c); mark.BorderThickness = new Thickness(0, 0, 0, 2); return; }
@@ -67,23 +67,24 @@ namespace Moonbar
             for (int i = 0; i < times; i++) { a.KeyFrames.Add(new EasingDoubleKeyFrame(up, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 480 + 220)), new QuadraticEase { EasingMode = EasingMode.EaseOut })); a.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(i * 480 + 480)), new QuadraticEase { EasingMode = EasingMode.EaseIn })); }
             hop.BeginAnimation(TranslateTransform.YProperty, a);
         }
-        protected override void OnMouseLeave(MouseEventArgs e) { pic.Opacity = 1; }
+        protected override void OnMouseLeave(MouseEventArgs e) { pic.Opacity = 1; Peek.Unhover(this); }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { pic.Opacity = .65; }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
-            pic.Opacity = 1; if (Press != null) { Press(); return; } Flyout.CloseAny(); var w = Item.Wins;
-            if (w.Count == 0) { Hop(2); AppTracker.LaunchSoon(AppTracker.LaunchPath(Item)); }
-            else if (w.Count == 1) { if (w[0] == AppTracker.Foreground && !N.IsIconic(w[0])) N.ShowWindowAsync(w[0], 6); else AppTracker.Activate(w[0]); }
-            else Panels.Windows(bar, this, Item);
+            pic.Opacity = 1; if (Press != null) { Peek.Shut(); Press(); return; } bool shift = Down(0x10), ctrl = Down(0x11); if (shift || Item.Wins.Count == 0) Hop(2);
+            if (AppTracker.Click(Item, shift, ctrl)) Peek.Toggle(bar, this); else { Flyout.CloseAny(); Peek.Shut(); }
         }
+        /// Asked from Windows directly: the bar never has the keyboard, so WPF may not know.
+        static bool Down(int key) { return (N.GetAsyncKeyState(key) & 0x8000) != 0; }
+        protected override void OnMouseEnter(MouseEventArgs e) { base.OnMouseEnter(e); Peek.Hover(bar, this); }
         /// What happens when something dragged from another app is held over this icon.
         public Action Held()
         {
             if (Press != null || Item.Wins.Count == 0) return null;
             return delegate { var w = Item.Wins; if (w.Count == 1) { Flyout.CloseAny(); Carry.Bring(w[0]); } else if (w.Count > 1 && (Flyout.Open == null || Flyout.Open.Kind != "win:" + Item.Key)) { Panels.Windows(bar, this, Item); Carry.Watch(Flyout.Open); } };
         }
-        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { if (Press != null) return; Panels.AppMenu(bar, this, Item); e.Handled = true; }
-        protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle && Press == null) { Hop(1); AppTracker.LaunchSoon(AppTracker.LaunchPath(Item)); } base.OnMouseDown(e); }
+        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { if (Press != null && Item.Key != "start") return; e.Handled = true; Peek.Shut(); if (Press != null) Panels.PowerMenu(bar, this); else Panels.AppMenu(bar, this, Item); }
+        protected override void OnMouseDown(MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Middle && Press == null) { Peek.Shut(); Hop(1); AppTracker.LaunchSoon(AppTracker.LaunchPath(Item)); } base.OnMouseDown(e); }
     }
 
     class BarWindow : Window
@@ -174,7 +175,7 @@ namespace Moonbar
             if (!T.Retro) { var b = new AppButton(this, T, new AppItem { Key = "start", Name = "Start", Icon = WinLogo.Blue }); b.Press = delegate { Panels.Start(this, b); }; anchors["start"] = b; ends.Add(b); return b; }
             var g = new Grid { Background = Brushes.Transparent, Width = 66, Height = T.Height, VerticalAlignment = VerticalAlignment.Bottom }; anchors["start"] = g;
             g.Children.Add(new GlassPanel(T, null) { Margin = new Thickness(2, 3, 4, 3) }); var r = U.Row(new Image { Source = WinLogo.Blue, Width = 17, Height = 17 }, U.M(U.Tx(T, "Start", 12, true), 5)); r.HorizontalAlignment = HorizontalAlignment.Center; r.Margin = new Thickness(0, 0, 2, 0); r.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(r);
-            U.Tip(g, T, "Start"); g.MouseLeftButtonUp += delegate { Panels.Start(this, g); }; return g;
+            U.Tip(g, T, "Start"); g.MouseLeftButtonUp += delegate { Panels.Start(this, g); }; g.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs e) { e.Handled = true; Panels.PowerMenu(this, g); }; return g;
         }
         FrameworkElement SearchButton()
         {
