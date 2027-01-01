@@ -15,7 +15,7 @@ using System.Windows.Media.Imaging;
 
 namespace Moonbar
 {
-    public class TrayIcon { public IntPtr Wnd; public int Id, Msg, Ver; public Guid G; public string Tip = "", App = "", Exe = ""; public ImageSource Img; public bool Hidden, Promoted, Found; public uint Pid; public string Key { get { var f = Path.GetFileName(Exe).ToLowerInvariant(); return f == "explorer.exe" ? f + G : f; } } public string Label { get { return Tip != "" ? Tip : App; } } }
+    public class TrayIcon { public IntPtr Wnd; public int Id, Msg, Ver; public Guid G; public string Tip = "", App = "", Exe = ""; public ImageSource Img; public bool Hidden, Promoted, Found, Known; public uint Pid; public string Key { get { var f = Path.GetFileName(Exe).ToLowerInvariant(); return f == "explorer.exe" ? f + G : f; } } public string Label { get { return Tip != "" ? Tip : App; } } }
 
     /// Learns which icons other apps put in the Windows tray. Apps deliver them to the first window of class
     /// Shell_TrayWnd, so an invisible one stands in front, notes each message and hands it on to the real taskbar.
@@ -162,10 +162,11 @@ namespace Moonbar
             {
                 var i = icons.FirstOrDefault(x => (g != Guid.Empty && x.G == g) || (x.Wnd == wnd && x.Id == id));
                 if (what == 2) { if (i == null) return false; icons.Remove(i); Version++; return true; }
-                if (what == 4) { if (i != null && size >= 812) { i.Ver = Marshal.ReadInt32(p, 808); Learn(i); } return i != null; }
+                if (what == 4) { if (i != null && size >= 812) { i.Ver = Marshal.ReadInt32(p, 808); i.Known = true; Learn(i); } return i != null; }
                 if (what != 0 && what != 1) return i != null;
                 bool fresh = i == null; if (fresh) { i = new TrayIcon(); icons.Add(i); }
                 if (wnd != IntPtr.Zero && wnd != i.Wnd) { i.Wnd = wnd; N.GetWindowThreadProcessId(wnd, out i.Pid); i.Exe = N.ProcessPath(i.Pid); i.App = NameOf(i.Exe); } i.Id = id; i.G = g;
+                if (what == 0) i.Known = true; else if (fresh) { int said = (flags & 1) != 0 ? Marshal.ReadInt32(p, 24) : 0; Recall(i); if (said != 0) i.Msg = said; } // added before Moonbar was listening, and now only changing its picture or text
                 if ((flags & 1) != 0) { i.Msg = Marshal.ReadInt32(p, 24); Learn(i); }
                 if ((flags & 2) != 0) { var ic = new IntPtr(Marshal.ReadInt32(p, 28)); i.Img = ic == IntPtr.Zero ? null : Picture(ic); }
                 if ((flags & 4) != 0 && size >= 288) { var s = Marshal.PtrToStringUni(p + 32, 128); int z = s.IndexOf('\0'); i.Tip = (z < 0 ? s : s.Substring(0, z)).Trim(); }
@@ -177,14 +178,16 @@ namespace Moonbar
         static string CallKey(string exe, int id) { return Path.GetFileName(exe).ToLowerInvariant() + "|" + id + "|"; }
         static void Learn(TrayIcon i)
         {
-            if (i.G != Guid.Empty || i.Msg == 0 || i.Exe == "") return; string k = CallKey(i.Exe, i.Id), v = k + i.Msg + "|" + i.Ver, app = Path.GetFileName(i.Exe).ToLowerInvariant() + "|";
+            if (!i.Known || i.G != Guid.Empty || i.Msg == 0 || i.Exe == "") return; string k = CallKey(i.Exe, i.Id), v = k + i.Msg + "|" + i.Ver, app = Path.GetFileName(i.Exe).ToLowerInvariant() + "|";
             App.Ui(delegate { var l = Store.S.TrayCalls; if (l.Contains(v)) return; l.RemoveAll(x => x.StartsWith(k)); foreach (var old in l.Where(x => x.StartsWith(app)).Reverse().Skip(3).ToList()) l.Remove(old); l.Add(v); Store.Save(); }); // some apps use a new number every run
         }
+        /// Every app built with Qt, such as qBittorrent, hears clicks the newer way. An older copy of Moonbar may have remembered otherwise.
+        static bool Qt(IntPtr h) { return N.Class(h).IndexOf("TrayIconMessageWindow", StringComparison.Ordinal) >= 0; }
         static void Recall(TrayIcon i)
         {
-            if (i.G != Guid.Empty) return; string f = Path.GetFileName(i.Exe).ToLowerInvariant(); List<string> l; try { l = Store.S.TrayCalls.ToList(); } catch (Exception) { return; } // being changed: the next look will do
+            if (Qt(i.Wnd)) i.Ver = 4; if (i.G != Guid.Empty) return; string f = Path.GetFileName(i.Exe).ToLowerInvariant(); List<string> l; try { l = Store.S.TrayCalls.ToList(); } catch (Exception) { return; } // being changed: the next look will do
             var v = l.LastOrDefault(x => x.StartsWith(CallKey(i.Exe, i.Id))) ?? l.LastOrDefault(x => x.StartsWith(f + "|")); if (v == null && (f == "dnplayer.exe" || f == "dnmultiplayerex.exe")) v = f + "|8192|40345|0"; // LDPlayer never adds its icon again when asked
-            if (v == null) return; var p = v.Split('|'); int m, ver; if (p.Length == 4 && int.TryParse(p[2], out m) && int.TryParse(p[3], out ver)) { i.Msg = m; i.Ver = ver; }
+            if (v == null) return; var p = v.Split('|'); int m, ver; if (p.Length == 4 && int.TryParse(p[2], out m) && int.TryParse(p[3], out ver)) { i.Msg = m; i.Ver = ver; } if (i.Ver < 3 && Qt(i.Wnd)) i.Ver = 4;
         }
         class Choice { public string Exe, Tip, Name; public int Id; public Guid G; public bool On; }
         static List<Choice> choices = new List<Choice>();

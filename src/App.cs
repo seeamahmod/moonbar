@@ -17,7 +17,7 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("Moonbar")]
 [assembly: System.Reflection.AssemblyDescription("Moonbar")]
 [assembly: System.Reflection.AssemblyCopyright("Copyright (c) 2026 Seeam Ahmod")]
-[assembly: System.Reflection.AssemblyVersion("1.2.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.7.0")]
 
 namespace Moonbar
 {
